@@ -17,6 +17,7 @@ export interface LoopDependencies {
   prepareStep(signal: AbortSignal): Promise<{ tools: readonly AgentTool[]; messages: readonly Message[] }>;
   commit(events: PendingEvent[]): Promise<void>;
   authorize?: ToolExecutionOptions['authorize'];
+  estimateCost?: ((usage: UsageRecord) => number | undefined) | undefined;
   shouldContinue?: () => boolean;
   observe?: (event: Observation) => void;
 }
@@ -24,6 +25,8 @@ export interface LoopOutcome { status: 'completed' | 'stopped'; reason: string; 
 
 /** Portable driver. Persistence, input scheduling and capabilities are injected by its owner. */
 export async function runLoop(ctx: LoopDependencies): Promise<LoopOutcome> {
+  const pricedBudget = ctx.limits.maxCostUsd > 0 && ctx.limits.maxCostUsd < Number.MAX_VALUE;
+  if (pricedBudget && !ctx.estimateCost) throw new SDKError('COST_ESTIMATOR_REQUIRED', 'A USD budget requires a cost estimator/pricing policy');
   const usage: UsageRecord[] = [];
   let usedTools = 0, attempts = 0;
   const commit = (events: PendingEvent[]) => ctx.commit(events.map(event => ({ ...event, runId: ctx.runId })));
@@ -48,7 +51,8 @@ export async function runLoop(ctx: LoopDependencies): Promise<LoopOutcome> {
     try {
       ({ response } = await runModelStep(ctx.model, request, {
         signal: deadline.signal,
-        maxAttempts: Math.min(ctx.limits.maxAttemptsPerStep, ctx.limits.maxTotalAttempts - attempts),
+        maxAttempts: Math.min(ctx.limits.maxAttemptsPerStep, ctx.limits.maxTotalAttempts - attempts, pricedBudget ? 1 : Infinity),
+        estimateCost: ctx.estimateCost,
         onAttemptStart: async attemptId => { attempts++; await commit([{ type: 'attempt.started', payload: { attemptId, step } }]); },
         onAttempt: async attempt => {
           usage.push(attempt.usage);
@@ -59,6 +63,15 @@ export async function runLoop(ctx: LoopDependencies): Promise<LoopOutcome> {
     } finally { deadline.dispose(); }
     const assistant: Message = { id: newId(), role: 'assistant', content: response.text, toolCalls: response.toolCalls, ...(response.native ? { native: response.native } : {}) };
     await commit([{ type: 'message.committed', payload: jsonData({ message: assistant }) }]);
+    const cost = aggregateUsage(usage);
+    const budgetReason = pricedBudget && usage.some(record => !record.cost) ? 'budget_unverifiable'
+      : cost.knownCostUsd + cost.estimatedCostUsd >= ctx.limits.maxCostUsd ? 'budget_limit' : undefined;
+    if (budgetReason) {
+      await commit(response.toolCalls.map(call => ({
+        type: 'message.committed', payload: jsonData({ message: { id: newId(), role: 'tool', toolCallId: call.id, name: call.name, content: `Not dispatched: ${budgetReason}` } })
+      })));
+      return stop(budgetReason);
+    }
     if (response.finish === 'length' || response.finish === 'content_filter') {
       // Keep replay protocol-valid without ever executing truncated calls.
       await commit(response.toolCalls.map(call => ({

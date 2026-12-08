@@ -114,6 +114,7 @@ export interface ModelStepOptions {
   onAttemptStart?: ((attemptId: string) => Promise<void>) | undefined;
   onAttempt?: ((attempt: AttemptSettlement) => Promise<void>) | undefined;
   onObservation?: ((event: Observation) => void) | undefined;
+  estimateCost?: ((usage: UsageRecord) => number | undefined) | undefined;
 }
 export async function runModelStep(model: ModelAdapter, request: ModelRequest, options: ModelStepOptions): Promise<{ response: ModelResponse; usage: UsageRecord[] }> {
   const usage: UsageRecord[] = [];
@@ -142,9 +143,20 @@ export async function runModelStep(model: ModelAdapter, request: ModelRequest, o
       completeness: response && partial.inputTokens !== undefined && partial.outputTokens !== undefined ? 'complete'
         : Object.keys(partial).length ? 'partial' : 'unknown'
     };
+    let pricingFailure: unknown;
+    if (!record.cost && options.estimateCost) {
+      try {
+        const estimate = options.estimateCost(structuredClone(record));
+        if (estimate !== undefined) {
+          if (!Number.isFinite(estimate) || estimate < 0) throw new SDKError('INVALID_COST', 'Cost estimator returned an invalid amount');
+          record.cost = { usd: estimate, source: 'estimate' };
+        }
+      } catch (error) { pricingFailure = error; }
+    }
     usage.push(record);
     // Persistence is deliberately outside the provider catch: a failed commit must never retry a request.
     await options.onAttempt?.({ attemptId, status: response ? 'succeeded' : 'failed', usage: record, error: failure ? errorMessage(failure) : undefined });
+    if (pricingFailure) throw pricingFailure;
     if (response) return { response, usage };
     const retryable = failure instanceof SDKError ? failure.retryable : Boolean((failure as { retryable?: boolean } | undefined)?.retryable);
     if (options.signal.aborted || !retryable || n + 1 >= max || (accumulator.hasOutput && !options.allowPartialRetry)) throw failure;

@@ -16,6 +16,20 @@ const call = (): ModelEvent[] => [
 const read: AgentTool = { name: 'read', description: 'read', inputSchema: { type: 'object' }, effect: 'read', execution: 'exclusive', async execute() { return { outcome: 'succeeded', content: 'contents' }; } };
 
 describe('durable agent sessions', () => {
+  it('requires pricing for a USD budget and stops before another priced request', async () => {
+    await expect(createSession({ model: scripted([]), modelId: 'm', limits: { maxCostUsd: 0.01 } })).rejects.toThrow(/cost|pricing|estimator/i);
+    let requests = 0;
+    const model: ModelAdapter = { id: 'test', async *stream() { requests++; yield* call(); } };
+    const session = await createSession({
+      model, modelId: 'm', tools: [read], limits: { maxCostUsd: 0.01 },
+      estimateCost: () => 0.02
+    });
+    const result = await (await session.start({ text: 'priced' })).result;
+    expect(result.reason).toBe('budget_limit');
+    expect(result.usage.estimatedCostUsd).toBe(0.02);
+    expect(requests).toBe(1);
+    await session.close();
+  });
   it('stops on unknown external effects instead of issuing another model request that may repeat them', async () => {
     let modelCalls = 0;
     const model: ModelAdapter = { id: 'test', async *stream() { modelCalls++; yield* call(); } };

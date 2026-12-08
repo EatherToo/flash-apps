@@ -1,5 +1,5 @@
 import { aggregateUsage, assertJson, errorMessage, jsonData, newId, resolveLimits, SDKError } from './contracts.js';
-import type { AgentTool, JsonValue, Limits, Message, ModelAdapter, Observation, RunResult, UserInput } from './contracts.js';
+import type { AgentTool, JsonValue, Limits, Message, ModelAdapter, Observation, RunResult, UserInput, UsageRecord } from './contracts.js';
 import { createMemoryJournal, eventObject, projectSession } from './journal.js';
 import type { JournalEvent, JournalStore, JournalWriter, PendingEvent } from './journal.js';
 import { ObservationHub, raceSignal, timedSignal } from './lifecycle.js';
@@ -27,6 +27,7 @@ export interface SessionOptions {
   systemPrompt?: string;
   authorize?: 'ask' | ((tool: AgentTool, input: JsonValue, id: string, signal: AbortSignal) => Promise<boolean>);
   extensions?: readonly SessionExtension[];
+  estimateCost?: (usage: UsageRecord) => number | undefined;
 }
 export interface AgentRun {
   readonly id: string;
@@ -77,7 +78,10 @@ export class AgentSession {
     this.paused = this.queue.length > 0; // Opening a stored queue never silently restarts work.
   }
   static async create(options: SessionOptions, resume = false): Promise<AgentSession> {
-    resolveLimits(options.limits);
+    const limits = resolveLimits(options.limits);
+    if (limits.maxCostUsd > 0 && limits.maxCostUsd < Number.MAX_VALUE && !options.estimateCost) {
+      throw new SDKError('COST_ESTIMATOR_REQUIRED', 'A USD budget requires a cost estimator/pricing policy');
+    }
     const sessionId = options.sessionId ?? newId();
     const store = options.journal ?? createMemoryJournal();
     const writer = await store.openWriter(sessionId);
@@ -225,6 +229,7 @@ export class AgentSession {
         commit: events => this.commit(events),
         shouldContinue: () => this.queue.some(i => i.delivery === 'steering' && i.runId === run.id),
         observe: event => this.publish(event),
+        estimateCost: this.options.estimateCost,
         prepareStep: async () => {
         const steering = this.queue.find(i => i.delivery === 'steering' && i.runId === run.id);
         if (steering) {
@@ -356,6 +361,7 @@ export class AgentSession {
         ]
       }, {
         signal: deadline.signal, maxAttempts: 1,
+        estimateCost: this.options.estimateCost,
         onAttemptStart: attemptId => this.commit([{ type: 'attempt.started', payload: { attemptId, purpose: 'compaction' } }]),
         onAttempt: attempt => this.commit([{ type: 'attempt.settled', payload: jsonData({ ...attempt, usage: { ...attempt.usage, purpose: 'compaction' } }) }])
       });
