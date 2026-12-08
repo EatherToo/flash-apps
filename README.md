@@ -1,6 +1,6 @@
 # Flash Agent Loop SDK
 
-pnpm monorepo 中的浏览器 / Node.js Agent Loop SDK。首轮实现包含可独立嵌入的 Loop、持久 Session、Skills 和 MCP Client。
+pnpm monorepo 中的浏览器 / Node.js Agent Loop SDK，包含独立 Loop、持久 Session、图片消息、自动 token 压力压缩、Skills 和 MCP Client。
 
 ## 开发
 
@@ -36,7 +36,7 @@ pnpm --filter @flash/node-example demo
 pnpm --filter @flash/browser-example dev
 ```
 
-浏览器示例地址为 `http://127.0.0.1:4173`，包含主线程会话、刷新恢复和 Dedicated Worker。Node 示例生成的文件位于 `examples/node/.flash-demo/project`。
+浏览器示例地址为 `http://127.0.0.1:4173`，包含主线程会话、图片上传/恢复预览和 Dedicated Worker。Node 示例生成的文件位于 `examples/node/.flash-demo/project`。
 
 ## 包入口
 
@@ -50,6 +50,7 @@ pnpm --filter @flash/browser-example dev
 | `@flash/agent-loop/mcp` | 官方 MCP v2 HTTP Client、工具/资源/提示词适配 |
 | `@flash/agent-loop/node/mcp` | stdio MCP 连接与进程清理 |
 | `@flash/agent-loop/providers` | OpenAI-compatible / Anthropic-compatible Adapter |
+| `@flash/agent-loop/images` | 跨平台图片源、图文内容与大小/MIME 校验 |
 | `@flash/agent-loop/testing` | ScriptedModel、响应夹具、内存测试工厂 |
 
 浏览器入口的生产依赖图由测试验证，不包含 Node、SQLite 或 stdio。Node 使用内置 `node:sqlite`，无需安装 SQLite native addon。
@@ -87,6 +88,76 @@ const model = createOpenAIAdapter({
 
 Node 可从宿主环境取 Key；浏览器需要允许 CORS 的服务或模型代理。Key 不应进入项目文件、模型工具参数或 Journal。
 
+## 图片消息
+
+选择支持视觉的模型，可以发送文字与图片，也可以只发送图片：
+
+```ts
+import { imageFromUrl, imageFromBase64 } from '@flash/agent-loop/images';
+
+await session.start({
+  text: '解释这张图，并据此创建小工具。',
+  images: [imageFromUrl('https://your-cdn.example/screenshot.png')]
+});
+
+await session.start({
+  content: [
+    { type: 'text', text: '比较下面两张图：' },
+    imageFromBase64(firstPngBase64, 'image/png'),
+    { type: 'text', text: '第二张：' },
+    imageFromBase64(secondPngBase64, 'image/png')
+  ]
+});
+```
+
+浏览器文件和 Node 本地文件分别使用：
+
+```ts
+// 浏览器：File 也是 Blob；内容转换为可持久化的图片块。
+import { imageFromBlob } from '@flash/agent-loop/images';
+const image = await imageFromBlob(selectedFile);
+await session.start({ images: [image] });
+```
+
+```ts
+// Node：根据文件签名推断 MIME，并限制读取大小。
+import { imageFromFile } from '@flash/agent-loop/node';
+await session.start({ text: '检查截图', images: [await imageFromFile('/work/project/screenshot.png')] });
+```
+
+支持 PNG、JPEG、GIF、WebP。还提供 `imageFromBytes` 和 `imageFromDataUrl`。URL 来源仅接受无内嵌凭据的 HTTPS；SDK 不下载这些 URL，恢复后引用是否仍可用取决于远端。需要固定内容时使用 Base64/文件转换。
+
+每张内联图片最多 4 MiB；每消息最多 10 张、合计 8 MiB；请求最多 20 张、已知解码字节合计 16 MiB。MIME 会与文件签名核对。模型/供应商自身仍可能有更严格限制。
+
+旧字符串消息继续兼容。读取混合内容时使用 `messageText(content)` / `messageImages(content)`。工具可返回 `{ outcome, content, images }`；Node 默认提供受项目路径限制的 `read_image`，MCP 图片/图片资源/prompt 图片会转换为原生视觉内容。
+
+## 自动上下文压缩
+
+提供实际模型窗口后，每个主请求前自动检查 token 压力：
+
+```ts
+const session = await host.createSession({
+  model: createOpenAIAdapter({
+    apiKey: async () => credentialResolver(),
+    contextWindowTokens: 128_000 // 示例值：必须按实际模型配置
+  }),
+  modelId: 'your-vision-model',
+  context: {
+    triggerRatio: 0.85,
+    targetRatio: 0.60,
+    keepRecentGroups: 4,
+    summaryMaxOutputTokens: 1024
+  },
+  limits: { maxAuxiliaryCalls: 2, maxTotalAttempts: 24 }
+});
+```
+
+也可在 `context.contextWindowTokens` 提供窗口。估算包含系统提示、Skills、MCP Schema、历史、工具结果和图片；默认启发式可用 `context.estimateTokens(request)` 替换为模型专用 tokenizer。图片不按 Base64 字符数计 token，最近实际 `contextTokens` 会向上校正估算。
+
+自动摘要保护当前 Run 的目标、Steering 和最近完整工具组；图片历史通过原生视觉块送摘要。摘要计入 Run 的费用、总 Attempt 和辅助请求上限，原日志保留。无法安全缩减时返回 `context_limit`。
+
+未知窗口的旧用法继续兼容，不猜测窗口；显式启用但缺少窗口会报错。`context: false` 关闭自动摘要，已知窗口的硬预算仍执行。手动 `session.compact()` 继续可用。
+
 ## 权限与生命周期
 
 - 默认允许 read 工具，write/external 工具需 `authorize` 回调或 `authorize: 'ask'`。
@@ -116,7 +187,7 @@ MCP 使用官方 Client 2.4.0，支持 HTTP、Node stdio、tools、resources/tem
 
 ## 当前边界
 
-- 这是首轮可运行实现，详细设计中的自动 token 压力压缩、完整 Artifact/二进制资源层、公开技能市场和多 Agent 尚未交付。
+- 完整 Artifact/二进制资源层、公开技能市场和多 Agent 尚未交付；本轮图片内联持久化，不等同完整 Artifact 去重/回收。
 - Skills 当前为文本包导入，单包上限 2 MiB；浏览器不执行 Node API、Shell 或 Python。
 - Node 多文件写入不具备跨文件事务；部分结果与未知结果必须核查。
 - Node 进程行为已在当前 macOS 环境验证；Windows/Linux 的完整行为需各平台 CI。

@@ -214,6 +214,8 @@ maxAuxiliaryCalls: number; // 默认 2，可为 0
 - USD 预算包含摘要；摘要已耗尽或无法确认费用时，不再发主请求。
 - Run deadline 和取消信号覆盖估算、摘要与提交。
 
+如果 usage 结算写入失败，当前 RunResult 保留进程内已获得的用量并标记 durability=uncertain；重放只有 started 的 Attempt 则投影为 unknown，不伪装为零费用。
+
 独立 Loop 与 AgentSession 使用同一辅助请求计数，不能把摘要放在 Session 私有调用中绕过 Core 限制。
 
 ## 11. 持久化与并发
