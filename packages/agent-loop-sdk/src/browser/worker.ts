@@ -1,6 +1,7 @@
 import { assertJson, errorMessage, newId, SDKError } from '../contracts.js';
 import type { JsonValue, Observation, RunResult, UserInput } from '../contracts.js';
 import type { AgentRun, AgentSession } from '../session.js';
+import { MAX_STRUCTURED_PAYLOAD_BYTES } from '../payload-limits.js';
 
 export interface MessageEndpoint {
   postMessage(message: unknown): void;
@@ -77,7 +78,7 @@ export function installWorkerHost(options: { endpoint: MessageEndpoint; factory(
     const requestId: string = raw.id;
     const send = (reply: RpcReply) => { try { options.endpoint.postMessage(reply); } catch { /* disconnected consumer */ } };
     if (activeRequests >= 128) { send({ version: 1, id: raw.id, ok: false, error: 'Worker request limit exceeded' }); return; }
-    try { assertJson(raw); } catch (error) { send({ version: 1, id: raw.id, ok: false, error: errorMessage(error) }); return; }
+    try { assertJson(raw, MAX_STRUCTURED_PAYLOAD_BYTES); } catch (error) { send({ version: 1, id: raw.id, ok: false, error: errorMessage(error) }); return; }
     activeRequests++;
     void dispatch(raw as unknown as RpcRequest).then(
       value => send({ version: 1, id: requestId, ok: true, value }),
@@ -125,7 +126,7 @@ export function createWorkerClient(endpoint: MessageEndpoint) {
   endpoint.addEventListener('message', listener); endpoint.start?.();
   const call = <T>(method: string, payload: Record<string, JsonValue>): Promise<T> => {
     if (closed) return Promise.reject(new SDKError('WORKER_CLOSED', 'Worker client is closed'));
-    assertJson(payload);
+    assertJson(payload, MAX_STRUCTURED_PAYLOAD_BYTES);
     if (pending.size >= 128) return Promise.reject(new SDKError('RPC_LIMIT', 'Too many pending Worker requests'));
     const id = newId();
     return new Promise<T>((resolve, reject) => {
