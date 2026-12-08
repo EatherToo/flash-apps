@@ -20,6 +20,7 @@
   "scripts": { "typecheck": "tsc -p tsconfig.json", "build": "tsup" },
   "dependencies": {
     "@modelcontextprotocol/client": "2.4.0",
+    "acorn": "^8.15.0",
     "ajv": "^8.17.1",
     "yaml": "^2.8.0"
   }

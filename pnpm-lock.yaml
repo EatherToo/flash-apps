@@ -33,11 +33,26 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@types/node@24.19.4)(vite@7.3.8(@types/node@24.19.4)(lightningcss@1.33.0)(yaml@2.9.1))
 
+  examples/browser:
+    dependencies:
+      '@flash/agent-loop':
+        specifier: workspace:*
+        version: link:../../packages/agent-loop-sdk
+
+  examples/node:
+    dependencies:
+      '@flash/agent-loop':
+        specifier: workspace:*
+        version: link:../../packages/agent-loop-sdk
+
   packages/agent-loop-sdk:
     dependencies:
       '@modelcontextprotocol/client':
         specifier: 2.4.0
         version: 2.4.0
+      acorn:
+        specifier: ^8.15.0
+        version: 8.19.0
       ajv:
         specifier: ^8.17.1
         version: 8.20.0

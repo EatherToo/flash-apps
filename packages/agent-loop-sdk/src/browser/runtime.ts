@@ -2,6 +2,54 @@ import { assertJson, errorMessage, SDKError } from '../contracts.js';
 import type { ToolResult } from '../contracts.js';
 import type { BrowserRuntimeBridge } from './host.js';
 import { safeSkillPath } from '../skills.js';
+import { parse } from 'acorn';
+
+interface SyntaxNode { type: string; start: number; end: number; [key: string]: unknown }
+/** Converts standalone ESM exports using AST ranges; generated code is evaluated only in the sandbox Worker. */
+export function compileBrowserScript(source: string): string {
+  const program = parse(source, { ecmaVersion: 'latest', sourceType: 'module' }) as unknown as SyntaxNode & { body: SyntaxNode[] };
+  const inspect = (value: unknown): void => {
+    if (!value || typeof value !== 'object') return;
+    if (Array.isArray(value)) { value.forEach(inspect); return; }
+    const node = value as SyntaxNode;
+    if (['ImportDeclaration', 'ImportExpression', 'ExportAllDeclaration', 'MetaProperty'].includes(node.type)) throw new SDKError('UNSUPPORTED_SCRIPT_IMPORT', 'Browser scripts are standalone modules; imports are not supported');
+    Object.values(value).forEach(inspect);
+  };
+  inspect(program);
+  const replacements: Array<{ start: number; end: number; text: string }> = [];
+  let entry: string | undefined;
+  for (const statement of program.body) {
+    if (statement.type === 'ExportDefaultDeclaration') {
+      const declaration = statement.declaration as SyntaxNode;
+      const id = declaration.id as { name: string } | undefined;
+      if (declaration.type === 'FunctionDeclaration' && id?.name) {
+        entry = id.name;
+        replacements.push({ start: statement.start, end: declaration.start, text: '' });
+      } else {
+        entry = `__flash_${crypto.randomUUID().replaceAll('-', '')}`;
+        replacements.push({ start: statement.start, end: declaration.start, text: `const ${entry} = ` });
+      }
+    }
+    if (statement.type === 'ExportNamedDeclaration') {
+      if (statement.source) throw new SDKError('UNSUPPORTED_SCRIPT_IMPORT', 'Re-exports are not supported');
+      const declaration = statement.declaration as SyntaxNode | null;
+      if (declaration) {
+        replacements.push({ start: statement.start, end: declaration.start, text: '' });
+        if ((declaration.id as { name?: string } | undefined)?.name === 'run') entry = 'run';
+        if ((declaration.declarations as Array<{ id: { name?: string } }> | undefined)?.some(d => d.id.name === 'run')) entry = 'run';
+      } else {
+        for (const specifier of statement.specifiers as Array<{ exported: { name?: string; value?: string }; local: { name: string } }>) {
+          if ((specifier.exported.name ?? specifier.exported.value) === 'run') entry = specifier.local.name;
+        }
+        replacements.push({ start: statement.start, end: statement.end, text: '' });
+      }
+    }
+  }
+  if (!entry) throw new SDKError('SCRIPT_ENTRY', 'Script must export run or a default function entry');
+  let compiled = source;
+  for (const edit of replacements.sort((a, b) => b.start - a.start)) compiled = compiled.slice(0, edit.start) + edit.text + compiled.slice(edit.end);
+  return `"use strict";\n${compiled}\n;return ${entry};`;
+}
 
 /** Runs only inside an opaque-origin sandbox frame. Must remain closure-free. */
 function sandboxBootstrap(): void {
@@ -18,12 +66,9 @@ function sandboxBootstrap(): void {
       const request = event.data.request;
       const source = `
         self.onmessage = async event => {
-          let moduleUrl;
           try {
-            const { source, args, files } = event.data;
-            moduleUrl = URL.createObjectURL(new Blob([source], {type:'text/javascript'}));
-            const module = await import(moduleUrl);
-            const run = module.run ?? module.default;
+            const { compiled, args, files } = event.data;
+            const run = (new Function(compiled))();
             if(typeof run !== 'function') throw new Error('Script must export run(args, ctx) or a default function');
             const value = await run(args, {
               readResource(path) {
@@ -35,15 +80,15 @@ function sandboxBootstrap(): void {
             self.postMessage({type:'result',value:value === undefined ? null : value});
           } catch(error) {
             self.postMessage({type:'error',error:error instanceof Error ? error.message : String(error)});
-          } finally { if(moduleUrl) URL.revokeObjectURL(moduleUrl); }
+          }
         };
       `;
       workerUrl = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
       try {
-        worker = new Worker(workerUrl, { type: 'module' });
+        worker = new Worker(workerUrl);
         worker.onmessage = event => port.postMessage(event.data);
-        worker.onerror = event => { port.postMessage({ type: 'error', error: event.message }); stop(); };
-        worker.postMessage({ source: request.files[request.entry], args: request.args, files: request.files });
+        worker.onerror = event => { port.postMessage({ type: 'error', error: event.message || 'Sandbox Worker failed before returning a result' }); stop(); };
+        worker.postMessage({ compiled: request.compiled, args: request.args, files: request.files });
       } catch (error) { port.postMessage({ type: 'error', error: error instanceof Error ? error.message : String(error) }); stop(); }
     };
     port.start(); port.postMessage({ type: 'ready' });
@@ -51,7 +96,7 @@ function sandboxBootstrap(): void {
 }
 
 export function createSandboxDocument(): string {
-  const csp = "default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'";
+  const csp = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; worker-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'";
   return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><script>(${sandboxBootstrap.toString()})()</script>`;
 }
 
@@ -66,6 +111,8 @@ export function createSandboxRuntime(options: { timeoutMs?: number; url?: string
       assertJson(request, 3 * 1024 * 1024);
       safeSkillPath(request.entry);
       if (!Object.hasOwn(request.files, request.entry)) throw new SDKError('SCRIPT_NOT_FOUND', 'Missing entry module');
+      const compiled = compileBrowserScript(request.files[request.entry]!);
+      const wireRequest = { files: request.files, entry: request.entry, args: request.args, invocationId: request.invocationId, compiled };
       if (context.signal.aborted) return { outcome: 'cancelled', content: 'Cancelled before starting script' };
       return new Promise(resolve => {
         const frame = document.createElement('iframe');
@@ -96,7 +143,7 @@ export function createSandboxRuntime(options: { timeoutMs?: number; url?: string
             assertJson(event.data, 1_048_576);
             const data = event.data;
             if (!data || typeof data !== 'object' || Array.isArray(data)) return;
-            if (data.type === 'ready') channel.port1.postMessage({ type: 'run', request });
+            if (data.type === 'ready') channel.port1.postMessage({ type: 'run', request: wireRequest });
             else if (data.type === 'progress') {
               try { assertJson(data.value, 2000); context.emitProgress(data.value); } catch { /* untrusted log ignored */ }
             } else if (data.type === 'result') finish({ outcome: 'succeeded', content: JSON.stringify(data.value), data: data.value });
