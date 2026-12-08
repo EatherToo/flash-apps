@@ -26,6 +26,8 @@ pnpm exec playwright install chromium
 PLAYWRIGHT_CHANNEL=chromium pnpm test:browser
 ```
 
+真实服务测试为显式 opt-in，不在默认检查中发起付费请求。设置 `FLASH_LIVE_API_KEY`、`FLASH_LIVE_MODEL` 后可运行 `node verification/live-smoke.mjs text,tool,vision,context`；本次 `gpt-6.1-sol` 结果见[真实验证报告](docs/validation/live-2026-12-08.md)。
+
 ## 示例
 
 示例使用确定性的测试模型，无需 API Key；Node 示例会启动真实的本地 stdio MCP server。
@@ -191,7 +193,7 @@ MCP 使用官方 Client 2.4.0，支持 HTTP、Node stdio、tools、resources/tem
 - Skills 当前为文本包导入，单包上限 2 MiB；浏览器不执行 Node API、Shell 或 Python。
 - Node 多文件写入不具备跨文件事务；部分结果与未知结果必须核查。
 - Node 进程行为已在当前 macOS 环境验证；Windows/Linux 的完整行为需各平台 CI。
-- Provider 协议通过模拟 HTTP/SSE 验证；真实供应商需配置凭据后进行兼容性验证。
+- Provider 协议有离线回归，并已在指定网关真实验证 `gpt-6.1-sol` 和 Doubao 路由；其他供应商/路由仍需单独兼容性验证。
 
 ## 文档与实施记录
 

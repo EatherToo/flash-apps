@@ -94,3 +94,9 @@
 - [自动压缩方案](docs/agent-loop-sdk/23-auto-context.md)
 - [编码前审查](docs/agent-loop-sdk/reviews/2026-12-08-auto-context-review.md)
 - [图片消息设计与 API](docs/agent-loop-sdk/24-image-messages.md)
+
+## 真实模型验证
+
+已通过指定网关对 `gpt-6.1-sol` 实测文本、工具、图片和自动压缩，4/4 通过，6 次模型请求，1546 输入 tokens / 114 输出 tokens。另一个 Doubao 路由也通过同四项，`gpt-5.4-mini` 的 429 如实记录为服务端账户池限流。
+
+复测脚本只读取环境变量，默认 CI 不调用真实服务。报告不包含密钥，详见 [真实验证记录](docs/validation/live-2026-12-08.md)。
