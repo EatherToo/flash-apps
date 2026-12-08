@@ -1,10 +1,9 @@
 import { aggregateUsage, assertJson, errorMessage, jsonData, newId, resolveLimits, SDKError } from './contracts.js';
-import type { AgentTool, JsonValue, Limits, Message, ModelAdapter, Observation, RunResult, ToolCall, UserInput } from './contracts.js';
+import type { AgentTool, JsonValue, Limits, Message, ModelAdapter, Observation, RunResult, UserInput } from './contracts.js';
 import { createMemoryJournal, eventObject, projectSession } from './journal.js';
 import type { JournalEvent, JournalStore, JournalWriter, PendingEvent } from './journal.js';
 import { ObservationHub, raceSignal, timedSignal } from './lifecycle.js';
-import { runModelStep } from './model.js';
-import { executeTools } from './tools.js';
+import { runLoop } from './core.js';
 
 export interface SessionServices {
   commit(events: PendingEvent[]): Promise<void>;
@@ -164,16 +163,16 @@ export class AgentSession {
     const timeout = timedSignal(run.controller.signal, this.limits.maxRunDurationMs);
     const signal = timeout.signal;
     let status: RunResult['status'] = 'completed', reason = 'model_stop', failure: string | undefined;
-    let usedTools = 0, attempts = 0;
     const startUsage = projectSession(this.events).usage.length;
     const append = (event: PendingEvent) => this.commit([{ ...event, runId: run.id }]);
     try {
-      for (let step = 0; ; step++) {
-        signal.throwIfAborted();
-        if (step >= this.limits.maxModelCalls) { status = 'stopped'; reason = 'step_limit'; break; }
-        if (attempts >= this.limits.maxTotalAttempts) { status = 'stopped'; reason = 'attempt_limit'; break; }
-        const usage = aggregateUsage(projectSession(this.events).usage.slice(startUsage));
-        if (usage.knownCostUsd + usage.estimatedCostUsd >= this.limits.maxCostUsd) { status = 'stopped'; reason = 'budget_limit'; break; }
+      const outcome = await runLoop({
+        runId: run.id, model: this.options.model, modelId: this.options.modelId, limits: this.limits, signal,
+        messages: () => projectSession(this.events).messages,
+        commit: events => this.commit(events),
+        shouldContinue: () => this.queue.some(i => i.delivery === 'steering' && i.runId === run.id),
+        observe: event => this.publish(event),
+        prepareStep: async () => {
         const steering = this.queue.find(i => i.delivery === 'steering' && i.runId === run.id);
         if (steering) {
           await this.commit([
@@ -189,59 +188,21 @@ export class AgentSession {
           if (prepared?.tools) tools.push(...prepared.tools);
           if (prepared?.messages) extraMessages.push(...prepared.messages);
         }
-        if (new Set(tools.map(t => t.name)).size !== tools.length) throw new SDKError('DUPLICATE_TOOL', 'Duplicate model tool names');
         const messages: Message[] = [
           ...(this.options.systemPrompt ? [{ role: 'system' as const, content: this.options.systemPrompt }] : []),
-          ...extraMessages, ...projectSession(this.events).messages
+          ...extraMessages
         ];
-        const request = { model: this.options.modelId, messages, tools: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })), maxOutputTokens: this.limits.maxOutputTokens };
-        await append({ type: 'step.started', payload: jsonData({ step, request }) });
-        const deadline = timedSignal(signal, this.limits.modelRequestTimeoutMs);
-        let response;
-        try {
-          ({ response } = await runModelStep(this.options.model, request, {
-            signal: deadline.signal,
-            maxAttempts: Math.min(this.limits.maxAttemptsPerStep, this.limits.maxTotalAttempts - attempts),
-            onAttemptStart: async attemptId => { attempts++; await append({ type: 'attempt.started', payload: { attemptId, step } }); },
-            onAttempt: async attempt => { await append({ type: 'attempt.settled', payload: jsonData(attempt) }); },
-            onObservation: event => this.publish({ ...event, runId: run.id })
-          }));
-        } finally { deadline.dispose(); }
-        const assistant: Message = { id: newId(), role: 'assistant', content: response.text, toolCalls: response.toolCalls, ...(response.native ? { native: response.native } : {}) };
-        await append({ type: 'message.committed', payload: jsonData({ message: assistant }) });
-        if (response.finish === 'length' || response.finish === 'content_filter') { status = 'stopped'; reason = response.finish === 'length' ? 'output_limit' : 'content_filter'; break; }
-        if (!response.toolCalls.length) {
-          await append({ type: 'step.settled', payload: { step } });
-          if (this.queue.some(i => i.delivery === 'steering' && i.runId === run.id)) continue;
-          break;
-        }
-        const calls: ToolCall[] = response.toolCalls.map(c => ({ ...c, id: `inv_${newId().replaceAll('-', '')}` }));
-        const byId = new Map(calls.map((c, i) => [c.id, response.toolCalls[i]!]));
-        await executeTools(calls, tools, {
-          signal, runId: run.id, maxParallel: this.limits.maxParallelTools,
-          timeoutMs: this.limits.toolTimeoutMs, maxCalls: Math.max(0, this.limits.maxToolCalls - usedTools),
-          authorize: async (tool, input, id, toolSignal) => {
+        return { tools, messages };
+        },
+        authorize: async (tool, input, id, toolSignal) => {
             if (this.options.authorize === 'ask') {
               const answer = await this.interact('tool_permission', jsonData({ tool: tool.name, input, invocationId: id }), toolSignal);
               return answer === true || Boolean(answer && typeof answer === 'object' && !Array.isArray(answer) && answer.decision === 'allow');
             }
             return this.options.authorize ? this.options.authorize(tool, input, id, toolSignal) : tool.effect === 'read';
-          },
-          commit: async event => {
-            const events = [{ ...event, runId: run.id }];
-            if (event.type === 'tool.settled') {
-              const p = eventObject(event.payload);
-              const original = byId.get(String(p.invocationId))!;
-              events.push({ type: 'message.committed', runId: run.id, payload: jsonData({ message: { id: newId(), role: 'tool', content: String(p.content), toolCallId: original.id, name: original.name } }) });
-            }
-            await this.commit(events);
-          },
-          onProgress: (id, value) => this.publish({ type: 'tool.progress', runId: run.id, invocationId: id, value })
-        });
-        usedTools += calls.length;
-        await append({ type: 'step.settled', payload: { step } });
-        if (usedTools >= this.limits.maxToolCalls) { status = 'stopped'; reason = 'tool_limit'; break; }
-      }
+        }
+      });
+      status = outcome.status; reason = outcome.reason;
     } catch (error) {
       failure = errorMessage(error);
       if (this.storageFault) { status = 'failed'; reason = 'storage_error'; }
