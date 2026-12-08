@@ -7,6 +7,32 @@ import type { ModelAdapter } from '../contracts.js';
 import { createWorkspaceTools } from '../workspace-tools.js';
 
 describe('Node host composition', () => {
+  it('does not settle a cancelled run until its managed child process has exited', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'flash-cancel-host-'));
+    const host = await createNodeHost({
+      projectRoot: join(directory, 'p'), stateDirectory: join(directory, 's'), persistence: 'memory',
+      process: { mode: 'trusted-host', allowCommands: [process.execPath] }
+    });
+    const model: ModelAdapter = { id: 'test', async *stream() {
+      yield { type: 'tool.start', id: 'command', name: 'run_command' };
+      yield { type: 'tool.delta', id: 'command', delta: JSON.stringify({ command: process.execPath, args: ['-e', 'console.log(process.pid);setInterval(()=>{},1000)'] }) };
+      yield { type: 'finish', reason: 'tool_calls' };
+    } };
+    try {
+      const session = await host.createSession({ model, modelId: 'm', authorize: async () => true });
+      const progress = (async () => {
+        for await (const event of session.observe()) {
+          if (event.type === 'tool.progress') return Number(String(event.value).trim());
+        }
+        throw new Error('No process progress received');
+      })();
+      const run = await session.start({ text: 'start a long process' });
+      const pid = await progress;
+      run.cancel();
+      expect((await run.result).status).toBe('cancelled');
+      expect(() => process.kill(pid, 0)).toThrow();
+    } finally { await host.close(); await rm(directory, { recursive: true, force: true }); }
+  });
   it('provides exact-match editing, glob and literal grep against the same workspace', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'flash-toolset-'));
     const host = await createNodeHost({ projectRoot: join(directory, 'p'), stateDirectory: join(directory, 's'), persistence: 'memory' });

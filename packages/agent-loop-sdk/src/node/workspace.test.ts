@@ -3,8 +3,28 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { NodeWorkspace, createNodeSkillSource } from './workspace.js';
+import { createNodeSkillExecutor } from './process.js';
+import { SkillManager } from '../skills.js';
 
 describe('Node workspace and skill source', () => {
+  it('executes pinned Node skill scripts rather than changed source files', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'flash-skill-execution-'));
+    const workspace = await NodeWorkspace.create(join(directory, 'skills'), join(directory, 'state'));
+    try {
+      await workspace.applyChanges({ operationId: 'seed', expectedRevision: (await workspace.listFiles()).revision, files: [
+        { path: 'csv/SKILL.md', content: '---\nname: csv\ndescription: CSV tools\n---\nUse script.' },
+        { path: 'csv/scripts/check.mjs', content: 'console.log("PINNED", process.argv[2]);' }
+      ] });
+      const manager = new SkillManager([createNodeSkillSource('local', join(directory, 'skills'))], createNodeSkillExecutor({ mode: 'trusted-host', cwd: directory }));
+      const snapshot = await manager.load('local/csv');
+      await writeFile(join(directory, 'skills/csv/scripts/check.mjs'), 'throw new Error("changed");');
+      const result = await manager.runScript(snapshot.snapshotId, 'scripts/check.mjs', ['42'], {
+        invocationId: 'skill', runId: 'r', signal: new AbortController().signal, emitProgress() {}
+      });
+      expect(result).toMatchObject({ outcome: 'succeeded', cleanup: 'complete' });
+      expect(result.content).toContain('PINNED 42');
+    } finally { await rm(directory, { recursive: true, force: true }); }
+  });
   it('checks revisions, persists idempotent receipts and rejects symlink escapes', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'flash-files-'));
     const root = join(directory, 'project'), state = join(directory, 'state');

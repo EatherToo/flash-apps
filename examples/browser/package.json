@@ -1,0 +1,11 @@
+{
+  "name": "@flash/browser-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 4173 --strictPort",
+    "build": "vite build",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": { "@flash/agent-loop": "workspace:*" }
+}

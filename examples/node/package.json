@@ -1,0 +1,10 @@
+{
+  "name": "@flash/node-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "demo": "node src/main.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": { "@flash/agent-loop": "workspace:*" }
+}

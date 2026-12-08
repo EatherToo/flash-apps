@@ -4,8 +4,16 @@ import { fileURLToPath } from 'node:url';
 import * as sdk from './index.js';
 import * as browser from './browser.js';
 import * as node from './node.js';
+import { execFileSync } from 'node:child_process';
 
 describe('public package boundaries', () => {
+  it('loads the built Node entry in an actual Node process', () => {
+    const url = new URL('../dist/node.js', import.meta.url).href;
+    const output = execFileSync(process.execPath, ['--input-type=module', '-e', `const sdk=await import(${JSON.stringify(url)});console.log(typeof sdk.createNodeHost)`], {
+      encoding: 'utf8', timeout: 5000, env: { PATH: process.env.PATH ?? '' }
+    });
+    expect(output.trim()).toBe('function');
+  });
   it('exports usable root, browser, Node and test factories', () => {
     expect(sdk.createSession).toBeTypeOf('function');
     expect(browser.createBrowserHost).toBeTypeOf('function');

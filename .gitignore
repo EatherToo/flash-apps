@@ -9,3 +9,6 @@ coverage/
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
+.flash-demo/
+test-results/
+playwright-report/

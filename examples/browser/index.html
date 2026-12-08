@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Flash Agent SDK</title></head>
+  <body>
+    <main>
+      <h1>Flash Agent SDK</h1>
+      <p>A local, deterministic demo. No API key or model service is required.</p>
+      <button id="run">Run local demo</button>
+      <button id="restore">Restore session</button>
+      <button id="worker">Run Worker demo</button>
+      <pre data-testid="result" id="result">Ready.</pre>
+      <p>The browser runtime uses IndexedDB, Web Locks and an isolated script worker. Node APIs are excluded from this bundle.</p>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
