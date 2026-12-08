@@ -60,6 +60,8 @@ type StopDecision =
 
 BudgetTracker 接收所有 attempt usage：
 
+自动压缩请求 purpose=compaction，使用同一 Run 总 Attempt、费用和 deadline；maxAuxiliaryCalls 限制其次数，不能在 Session 私有循环中绕过。具体顺序见 [23](23-auto-context.md)。
+
 ```ts
 interface BudgetSnapshot {
   knownCostUsd: number;

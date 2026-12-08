@@ -49,6 +49,7 @@
 | [20：MCP 子系统](20-mcp.md) | 连接、HTTP/stdio、工具、资源、提示、鉴权与恢复 | MCP 开发者 |
 | [21：Node.js 宿主](21-node-host.md) | 本地项目、SQLite、文件与进程、关闭和恢复 | Node 集成者 |
 | [22：双运行时验收矩阵](22-conformance.md) | 首版硬门槛、端到端场景、交叉能力与限制 | 开发与测试 |
+| [23：自动 token 压力压缩](23-auto-context.md) | 触发、估算、图片、保护边界、辅助费用和恢复 | 核心开发与评审 |
 
 ## 术语
 
@@ -76,3 +77,5 @@
 6. 完整事件重放应重建已知状态，不重新执行历史模型请求或工具。
 7. 本方案与仓库根目录 [产品技术方案](../../TECHNICAL_DESIGN.md)、[旧 SDK 评审](../../AGENT_SDK_REVIEW.md) 配套；本组文档细化 SDK，产品隔离沙箱仍由宿主实现。
 8. 本版范围以本索引、[18 的能力矩阵](18-runtime-adapters.md) 和 [22 的验收矩阵](22-conformance.md) 为准；Skills、MCP、Node 宿主不得作为后续选做。
+
+自动压缩编码前审查：[合理性审查记录](reviews/2026-12-08-auto-context-review.md)。
