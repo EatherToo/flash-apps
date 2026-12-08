@@ -12,7 +12,10 @@
     "./skills": { "types": "./dist/skills.d.ts", "import": "./dist/skills.js" },
     "./mcp": { "types": "./dist/mcp.d.ts", "import": "./dist/mcp.js" },
     "./node/mcp": { "types": "./dist/node-mcp.d.ts", "node": "./dist/node-mcp.js" },
-    "./testing": { "types": "./dist/testing.d.ts", "import": "./dist/testing.js" }
+    "./testing": { "types": "./dist/testing.d.ts", "import": "./dist/testing.js" },
+    "./providers": { "types": "./dist/providers.d.ts", "import": "./dist/providers.js" },
+    "./providers/openai": { "types": "./dist/providers.d.ts", "import": "./dist/providers.js" },
+    "./providers/anthropic": { "types": "./dist/providers.d.ts", "import": "./dist/providers.js" }
   },
   "scripts": { "typecheck": "tsc -p tsconfig.json", "build": "tsup" },
   "dependencies": {
