@@ -73,12 +73,16 @@ export async function runLoop(ctx: LoopDependencies): Promise<LoopOutcome> {
     }
     const calls: ToolCall[] = response.toolCalls.map(call => ({ ...call, id: `inv_${newId().replaceAll('-', '')}` }));
     const originals = new Map(calls.map((call, i) => [call.id, response.toolCalls[i]!]));
-    await executeTools(calls, tools, {
+    const results = await executeTools(calls, tools, {
       signal: ctx.signal, runId: ctx.runId, maxParallel: ctx.limits.maxParallelTools,
       timeoutMs: ctx.limits.toolTimeoutMs, maxCalls: Math.max(0, ctx.limits.maxToolCalls - usedTools),
       ...(ctx.authorize ? { authorize: ctx.authorize } : {}),
       commit: async event => {
-        const events = [event];
+        const started = event.type === 'tool.started' ? eventObject(event.payload) : undefined;
+        const events = [{
+          ...event,
+          ...(started ? { payload: jsonData({ ...started, providerCallId: originals.get(String(started.invocationId))?.id }) } : {})
+        }];
         if (event.type === 'tool.settled') {
           const p = eventObject(event.payload), original = originals.get(String(p.invocationId))!;
           events.push({
@@ -92,6 +96,8 @@ export async function runLoop(ctx: LoopDependencies): Promise<LoopOutcome> {
     });
     usedTools += calls.length;
     await commit([{ type: 'step.settled', payload: { step } }]);
+    ctx.signal.throwIfAborted();
+    if (results.some(result => result.outcome === 'unknown')) return stop('recovery_required');
     if (usedTools >= ctx.limits.maxToolCalls) return stop('tool_limit');
   }
 }

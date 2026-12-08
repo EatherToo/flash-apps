@@ -94,6 +94,28 @@ export class AgentSession {
           type: 'run.settled', runId, payload: { recovered: true, reason: 'interrupted' }
         }));
         for (const invocationId of projection.unresolvedInvocations) repaired.push({ type: 'tool.settled', payload: { invocationId, outcome: 'unknown', content: 'Execution outcome unknown; reconcile before repeating side effects.' } });
+        const messages: Message[] = [];
+        let changed = false;
+        for (let i = 0; i < projection.messages.length; i++) {
+          const message = projection.messages[i]!;
+          messages.push(message);
+          if (message.role !== 'assistant' || !message.toolCalls?.length) continue;
+          const results = new Map<string, Message>();
+          while (projection.messages[i + 1]?.role === 'tool') {
+            const result = projection.messages[++i]!;
+            results.set(result.toolCallId!, result);
+          }
+          for (const call of message.toolCalls) {
+            const recorded = results.get(call.id);
+            if (recorded) { messages.push(recorded); continue; }
+            const started = history.some(event => event.type === 'tool.started' && eventObject(event.payload).providerCallId === call.id);
+            messages.push({ id: newId(), role: 'tool', toolCallId: call.id, name: call.name,
+              content: started ? 'Outcome unknown after interruption. Do not repeat side effects; reconcile actual state first.'
+                : 'Not executed: interrupted before a started record was committed.' });
+            changed = true;
+          }
+        }
+        if (changed) repaired.push({ type: 'context.repaired', payload: jsonData({ messages, reason: 'interrupted_tool_groups' }) });
         if (repaired.length) await session.commit(repaired);
       }
       for (const extension of session.extensions) await extension.setup?.({
@@ -351,7 +373,10 @@ export class AgentSession {
     this.assertReady();
     if (this.active) throw new SDKError('BUSY', 'Cannot reconcile during a run');
     if (!projectSession(this.events).unresolvedInvocations.includes(invocationId)) throw new SDKError('INVALID_RECONCILIATION', 'Invocation is not unresolved');
-    await this.commit([{ type: 'tool.settled', payload: { invocationId, outcome, content, reconciled: true } }]);
+    await this.commit([
+      { type: 'tool.settled', payload: { invocationId, outcome, content, reconciled: true } },
+      { type: 'message.committed', payload: { message: { id: newId(), role: 'user', content: `Host reconciliation of ${invocationId}: ${outcome}. ${content}` } } }
+    ]);
   }
   close(): Promise<void> {
     this.closing ??= Promise.resolve().then(async () => {

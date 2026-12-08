@@ -16,6 +16,37 @@ const call = (): ModelEvent[] => [
 const read: AgentTool = { name: 'read', description: 'read', inputSchema: { type: 'object' }, effect: 'read', execution: 'exclusive', async execute() { return { outcome: 'succeeded', content: 'contents' }; } };
 
 describe('durable agent sessions', () => {
+  it('stops on unknown external effects instead of issuing another model request that may repeat them', async () => {
+    let modelCalls = 0;
+    const model: ModelAdapter = { id: 'test', async *stream() { modelCalls++; yield* call(); } };
+    const session = await createSession({
+      model, modelId: 'm', authorize: async () => true,
+      tools: [{ ...read, effect: 'external', async execute() { throw new Error('connection lost after dispatch'); } }]
+    });
+    const result = await (await session.start({ text: 'execute once' })).result;
+    expect(result.reason).toBe('recovery_required');
+    expect(modelCalls).toBe(1);
+    expect(result.unresolvedInvocations).toHaveLength(1);
+    await session.close();
+  });
+
+  it('repairs unanswered model tool calls without deleting their side-effect history', async () => {
+    const journal = createMemoryJournal();
+    const writer = await journal.openWriter('repair-pairs');
+    await writer.commit({ commandId: 'seed', expectedSequence: 0, events: [
+      { type: 'run.started', runId: 'old', payload: {} },
+      { type: 'message.committed', runId: 'old', payload: { message: { role: 'assistant', content: '', toolCalls: [{ id: 'provider-call', name: 'read', arguments: { status: 'valid', value: {} } }] } } },
+      { type: 'tool.started', runId: 'old', payload: { invocationId: 'inv-old', providerCallId: 'provider-call' } }
+    ] });
+    await writer.close();
+    const model = scripted([text('reconciled')]);
+    const session = await openSession({ sessionId: 'repair-pairs', journal, model, modelId: 'm' });
+    expect(session.snapshot().messages.at(-1)).toMatchObject({ role: 'tool', toolCallId: 'provider-call' });
+    await session.reconcile('inv-old', 'succeeded', 'Confirmed existing output');
+    expect((await (await session.start({ text: 'continue safely' })).result).status).toBe('completed');
+    expect(session.snapshot().messages.some(m => m.content.includes('Confirmed existing output'))).toBe(true);
+    await session.close();
+  });
   it('deduplicates a client request ID rather than performing the same intent twice', async () => {
     const session = await createSession({ model: scripted([text('once')]), modelId: 'm' });
     const first = await session.start({ text: 'intent', clientRequestId: 'request-1' });
