@@ -6,3 +6,4 @@ export { NodeWorkspace, createNodeSkillSource } from './node/workspace.js';
 export { runCommand, createNodeSkillExecutor } from './node/process.js';
 export type { CommandRequest, CommandResult } from './node/process.js';
 export { createNodeMcpConnector } from './node/mcp.js';
+export { imageFromFile } from './node/images.js';

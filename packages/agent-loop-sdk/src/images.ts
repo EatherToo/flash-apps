@@ -141,6 +141,10 @@ export function messageText(content: MessageContent): string {
 export function messageImages(content: MessageContent): ImagePart[] {
   return contentParts(content).filter((part): part is ImagePart => part.type === 'image');
 }
+export function normalizeImageArray(value: unknown): ImagePart[] {
+  if (!Array.isArray(value) || value.some(part => !part || typeof part !== 'object' || part.type !== 'image')) throw imageError('Expected an array containing only image parts');
+  return messageImages(normalizeMessageContent(value, 'tool'));
+}
 export function normalizeUserInput(value: unknown): { content: MessageContent; clientRequestId?: string } {
   assertJson(value, IMAGE_LIMITS.maxMessageBytes);
   const input = object(value);
@@ -154,8 +158,8 @@ export function normalizeUserInput(value: unknown): { content: MessageContent; c
   } else {
     if (input.text !== undefined && typeof input.text !== 'string') throw new SDKError('INVALID_INPUT', 'Expected text');
     if (input.images !== undefined) {
-      if (!Array.isArray(input.images)) throw new SDKError('INVALID_INPUT', 'Expected an image array');
-      raw = [...(input.text ? [{ type: 'text', text: input.text }] : []), ...input.images];
+      const images = normalizeImageArray(input.images);
+      raw = [...(input.text ? [{ type: 'text', text: input.text }] : []), ...images];
     } else raw = input.text;
   }
   const content = normalizeMessageContent(raw);

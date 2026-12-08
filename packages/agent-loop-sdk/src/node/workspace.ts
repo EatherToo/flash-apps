@@ -6,7 +6,7 @@ import { hashText, parseSkill, safeSkillPath, snapshotSkill } from '../skills.js
 import type { SkillSource } from '../skills.js';
 import type { ChangeCommand, ChangeReceipt, FileSnapshot, Workspace } from '../workspace.js';
 
-const digest = (value: string) => createHash('sha256').update(value).digest('hex');
+const digest = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex');
 async function atomicWrite(file: string, content: string): Promise<void> {
   await mkdir(dirname(file), { recursive: true });
   const temporary = `${file}.flash-${crypto.randomUUID()}`;
@@ -74,7 +74,7 @@ export class NodeWorkspace implements Workspace {
       const target = await secureProjectPath(this.root, path);
       const info = await lstat(target);
       if (info.size > 262_144) hashes.push([path, `size:${info.size}:mtime:${info.mtimeMs}`]);
-      else hashes.push([path, digest(await readFile(target, 'utf8'))]);
+      else hashes.push([path, digest(await readFile(target))]);
     }
     return { files, revision: digest(JSON.stringify(hashes)) };
   }

@@ -160,6 +160,7 @@ export interface ModelAdapter {
 export interface ToolResult {
   outcome: Outcome;
   content: string;
+  images?: readonly ImagePart[] | undefined;
   data?: JsonValue | undefined;
   invocationId?: string | undefined;
   effectReceipt?: JsonValue | undefined;

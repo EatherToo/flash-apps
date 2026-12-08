@@ -5,13 +5,14 @@ import { hashText } from '../skills.js';
 import { AgentHost } from '../host.js';
 import { createMemoryJournal } from '../journal.js';
 import { createSQLiteJournal } from './sqlite.js';
-import { NodeWorkspace, createNodeSkillSource } from './workspace.js';
+import { NodeWorkspace, createNodeSkillSource, secureProjectPath } from './workspace.js';
 import { createNodeSkillExecutor, runCommand } from './process.js';
 import { createNodeMcpConnector } from './mcp.js';
 import type { McpServerConfig } from '../mcp.js';
 import type { AgentTool } from '../contracts.js';
 import { jsonData, SDKError } from '../contracts.js';
 import { defineTool } from '../tools.js';
+import { imageFromFile } from './images.js';
 
 export interface NodeHostOptions {
   projectRoot: string;
@@ -31,6 +32,16 @@ export async function createNodeHost(options: NodeHostOptions): Promise<AgentHos
   const sources = (options.skills?.directories ?? []).map((directory, index) => createNodeSkillSource(`local-${index}`, resolve(directory)));
   if (options.skills?.includeProjectDirectory) sources.push(createNodeSkillSource('project', join(root, '.agents', 'skills')));
   const tools: AgentTool[] = [];
+  tools.push(defineTool<{ path: string }>({
+    name: 'read_image', description: 'Read a PNG/JPEG/GIF/WebP project file as native image input for a vision model.',
+    inputSchema: { type: 'object', properties: { path: { type: 'string', maxLength: 200 } }, required: ['path'], additionalProperties: false },
+    execution: 'parallel', effect: 'read', cancellation: 'managed',
+    async execute(input, ctx) {
+      const path = await secureProjectPath(workspace.root, input.path);
+      const image = await imageFromFile(path, { signal: ctx.signal });
+      return { outcome: 'succeeded', content: `Project image: ${input.path}`, images: [image] };
+    }
+  }) as AgentTool);
   if (options.process?.mode === 'trusted-host') {
     const allowed = [...(options.process.allowCommands ?? [])];
     if (allowed.length) tools.push(defineTool<{ command: string; args?: string[] }>({

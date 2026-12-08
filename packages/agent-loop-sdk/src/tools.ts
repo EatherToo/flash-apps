@@ -2,6 +2,7 @@ import { assertJson, errorMessage, jsonData, SDKError, validateSchema } from './
 import type { AgentTool, JsonValue, ToolCall, ToolResult } from './contracts.js';
 import type { PendingEvent } from './journal.js';
 import { raceSignal, timedSignal } from './lifecycle.js';
+import { IMAGE_LIMITS, normalizeImageArray } from './images.js';
 
 export interface ToolExecutionOptions {
   signal: AbortSignal;
@@ -21,6 +22,14 @@ function freeze<T>(value: T): T {
     Object.freeze(value);
   }
   return value;
+}
+function checkedResult(result: ToolResult): ToolResult {
+  const raw: unknown = result;
+  assertJson(raw, result.images !== undefined ? IMAGE_LIMITS.maxMessageBytes : 1_048_576);
+  if (typeof result.content !== 'string' || !['succeeded', 'failed', 'partial', 'denied', 'cancelled', 'not_started', 'unknown'].includes(result.outcome)) {
+    throw new SDKError('INVALID_TOOL_RESULT', 'Invalid tool result');
+  }
+  return result.images !== undefined ? { ...result, images: normalizeImageArray(result.images) } : result;
 }
 export function defineTool<T = JsonValue>(tool: AgentTool<T>): AgentTool<T> {
   if (!/^[a-zA-Z0-9_-]{1,64}$/.test(tool.name)) throw new SDKError('INVALID_TOOL', 'Invalid model tool name');
@@ -85,10 +94,7 @@ export async function executeTools(calls: readonly ToolCall[], tools: readonly A
         });
       });
       result = await raceSignal(execution, timeout.signal);
-      assertJson(result);
-      if (typeof result.content !== 'string' || !['succeeded', 'failed', 'partial', 'denied', 'cancelled', 'not_started', 'unknown'].includes(result.outcome)) {
-        throw new SDKError('INVALID_TOOL_RESULT', 'Invalid tool result');
-      }
+      result = checkedResult(result);
     } catch (error) {
       result = {
         outcome: timeout.signal.aborted ? (tool.effect === 'read' ? 'cancelled' : 'unknown')
@@ -100,8 +106,7 @@ export async function executeTools(calls: readonly ToolCall[], tools: readonly A
         const grace = timedSignal(new AbortController().signal, 2500);
         try {
           const settled = await raceSignal(execution, grace.signal);
-          assertJson(settled);
-          if (typeof settled.content === 'string') result = settled;
+          result = checkedResult(settled);
         } catch { /* Unknown outcome remains explicit when managed cleanup fails. */ }
         finally { grace.dispose(); }
       }

@@ -6,6 +6,7 @@ import { timedSignal } from './lifecycle.js';
 import { runModelStep } from './model.js';
 import { executeTools } from './tools.js';
 import type { ToolExecutionOptions } from './tools.js';
+import { normalizeImageArray } from './images.js';
 
 export interface LoopDependencies {
   runId: string;
@@ -98,9 +99,11 @@ export async function runLoop(ctx: LoopDependencies): Promise<LoopOutcome> {
         }];
         if (event.type === 'tool.settled') {
           const p = eventObject(event.payload), original = originals.get(String(p.invocationId))!;
+          const images = p.images !== undefined ? normalizeImageArray(p.images) : [];
+          const content = images.length ? [...(p.content ? [{ type: 'text', text: String(p.content) }] : []), ...images] : String(p.content);
           events.push({
             type: 'message.committed',
-            payload: jsonData({ message: { id: newId(), role: 'tool', content: String(p.content), toolCallId: original.id, name: original.name } })
+            payload: jsonData({ message: { id: newId(), role: 'tool', content, toolCallId: original.id, name: original.name } })
           });
         }
         await commit(events);
