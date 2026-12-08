@@ -11,6 +11,32 @@ const tool = (name: string, execute: AgentTool['execute'], execution: AgentTool[
 });
 
 describe('guarded tools', () => {
+  it('waits for managed cleanup after cancellation instead of reporting idle with a live process', async () => {
+    let started!: () => void;
+    const executing = new Promise<void>(resolve => { started = resolve; });
+    let cleaned = false;
+    const controller = new AbortController();
+    const managed = { ...tool('managed', async (_input, ctx) => {
+      started();
+      await new Promise<void>(resolve => ctx.signal.addEventListener('abort', () => {
+        setTimeout(() => { cleaned = true; resolve(); }, 20);
+      }, { once: true }));
+      return { outcome: 'cancelled' as const, content: 'cleaned' };
+    }), cancellation: 'managed' as const };
+    const running = executeTools([call('m', 'managed')], [managed], { signal: controller.signal });
+    await executing;
+    controller.abort();
+    const result = await running;
+    expect(cleaned).toBe(true);
+    expect(result[0]!.content).toBe('cleaned');
+  });
+
+  it('classifies stale capability bindings as not started', async () => {
+    const stale = { ...tool('stale', async () => ({ outcome: 'succeeded' as const, content: 'bad' })),
+      assertBinding: async () => { throw Object.assign(new Error('stale'), { code: 'MCP_STALE_BINDING' }); } };
+    const results = await executeTools([call('s', 'stale')], [stale], { signal: new AbortController().signal });
+    expect(results[0]!.outcome).toBe('not_started');
+  });
   it('never executes invalid JSON, unknown tools or length-truncated calls', async () => {
     let executed = 0;
     const tools = [tool('x', async () => { executed++; return { outcome: 'succeeded', content: 'ok' }; })];

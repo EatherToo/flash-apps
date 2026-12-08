@@ -16,6 +16,24 @@ const call = (): ModelEvent[] => [
 const read: AgentTool = { name: 'read', description: 'read', inputSchema: { type: 'object' }, effect: 'read', execution: 'exclusive', async execute() { return { outcome: 'succeeded', content: 'contents' }; } };
 
 describe('durable agent sessions', () => {
+  it('deduplicates a client request ID rather than performing the same intent twice', async () => {
+    const session = await createSession({ model: scripted([text('once')]), modelId: 'm' });
+    const first = await session.start({ text: 'intent', clientRequestId: 'request-1' });
+    await first.result;
+    const duplicate = await session.start({ text: 'intent', clientRequestId: 'request-1' });
+    expect(duplicate.id).toBe(first.id);
+    await expect(session.start({ text: 'changed', clientRequestId: 'request-1' })).rejects.toThrow();
+    await session.close();
+  });
+
+  it('cancels observer consumption without cancelling the owned run', async () => {
+    const session = await createSession({ model: scripted([text('done')]), modelId: 'm' });
+    const run = await session.start({ text: 'go' });
+    const observer = run.events[Symbol.asyncIterator]();
+    await observer.return?.();
+    expect((await run.result).status).toBe('completed');
+    await session.close();
+  });
   it('runs model-tool-model and totals every request before completing', async () => {
     const session = await createSession({ model: scripted([call(), text('done')]), modelId: 'm', tools: [read] });
     const run = await session.start({ text: 'read file' });

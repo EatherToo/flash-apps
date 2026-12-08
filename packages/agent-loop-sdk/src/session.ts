@@ -56,6 +56,7 @@ export class AgentSession {
   private hub = new ObservationHub();
   private readonly limits: Readonly<Limits>;
   private readonly extensions: readonly SessionExtension[];
+  private requests = new Map<string, { fingerprint: string; run: Promise<AgentRun> }>();
   private constructor(private options: SessionOptions, private writer: JournalWriter, history: JournalEvent[]) {
     this.sessionId = options.sessionId ?? newId();
     this.events = history;
@@ -133,11 +134,36 @@ export class AgentSession {
     if (this.closed || this.closing) throw new SDKError('SESSION_CLOSED', 'Session is closed');
     if (this.storageFault) throw new SDKError('STORAGE_ERROR', 'Session requires recovery');
   }
-  async start(input: UserInput): Promise<AgentRun> { return this.startInput(input); }
+  async start(input: UserInput): Promise<AgentRun> {
+    this.assertReady();
+    assertJson(input);
+    if (!input.clientRequestId) return this.startInput(input);
+    const id = input.clientRequestId;
+    const fingerprint = JSON.stringify(input);
+    const previous = this.requests.get(id);
+    if (previous) {
+      if (previous.fingerprint !== fingerprint) throw new SDKError('REQUEST_CONFLICT', 'Client request ID reused with different input');
+      return previous.run;
+    }
+    const accepted = this.events.find(event => event.type === 'run.started' && eventObject(event.payload).clientRequestId === id);
+    if (accepted) {
+      if (eventObject(accepted.payload).inputFingerprint !== fingerprint) throw new SDKError('REQUEST_CONFLICT', 'Client request ID reused with different input');
+      const terminal = this.events.find(event => event.type === 'run.settled' && event.runId === accepted.runId);
+      const result = terminal && eventObject(terminal.payload).result;
+      if (!result) throw new SDKError('RECONCILIATION_REQUIRED', 'Previously accepted intent was interrupted; use a new request after inspection');
+      const hub = new ObservationHub(); hub.close();
+      return { id: accepted.runId!, result: Promise.resolve(structuredClone(result) as unknown as RunResult), events: hub.observe(), cancel() {} };
+    }
+    const run = this.startInput(input);
+    this.requests.set(id, { fingerprint, run });
+    void run.catch(() => this.requests.delete(id));
+    if (this.requests.size > 128) this.requests.delete(this.requests.keys().next().value!);
+    return run;
+  }
   private async startInput(input: UserInput, queuedId?: string): Promise<AgentRun> {
     this.assertReady();
     assertJson(input);
-    if (!input.text.trim()) throw new SDKError('INVALID_INPUT', 'Input is empty');
+    if (typeof input.text !== 'string' || !input.text.trim()) throw new SDKError('INVALID_INPUT', 'Input is empty');
     if (this.active) throw new SDKError('BUSY', 'Session already has an active run');
     if (projectSession(this.events).unresolvedInvocations.length) throw new SDKError('RECONCILIATION_REQUIRED', 'Unknown tool outcomes require reconciliation');
     const hub = new ObservationHub();
@@ -151,7 +177,7 @@ export class AgentSession {
     this.active = run;
     try {
       await this.commit([
-        { type: 'run.started', runId: run.id, payload: jsonData({ limits: this.limits }) },
+        { type: 'run.started', runId: run.id, payload: jsonData({ limits: this.limits, clientRequestId: input.clientRequestId, inputFingerprint: input.clientRequestId ? JSON.stringify(input) : undefined }) },
         ...(queuedId ? [{ type: 'input.claimed', runId: run.id, payload: { id: queuedId } }] : []),
         { type: 'message.committed', runId: run.id, payload: jsonData({ message: { id: newId(), role: 'user', content: input.text } }) }
       ]);
@@ -214,7 +240,8 @@ export class AgentSession {
     const result: RunResult = {
       runId: run.id, status, reason, usage: aggregateUsage(projection.usage.slice(startUsage)),
       unresolvedInvocations: projection.unresolvedInvocations, durability: this.storageFault ? 'uncertain' : 'committed',
-      cleanup: 'complete', ...(failure ? { error: failure } : {})
+      cleanup: this.events.some(e => e.runId === run.id && e.type === 'tool.settled' && eventObject(e.payload).cleanup === 'incomplete') ? 'incomplete' : 'complete',
+      ...(failure ? { error: failure } : {})
     };
     try {
       if (!this.storageFault) { await append({ type: 'run.settled', payload: jsonData({ result }) }); await this.writer.flush(); }

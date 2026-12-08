@@ -156,6 +156,7 @@ export interface ToolResult {
   data?: JsonValue | undefined;
   invocationId?: string | undefined;
   effectReceipt?: JsonValue | undefined;
+  cleanup?: 'complete' | 'incomplete' | undefined;
 }
 export interface ToolContext {
   invocationId: string; runId: string; signal: AbortSignal; emitProgress(value: JsonValue): void;
@@ -164,6 +165,7 @@ export interface AgentTool<Input = JsonValue> extends ToolDeclaration {
   execution: 'parallel' | 'exclusive';
   effect: 'read' | 'write' | 'external';
   timeoutMs?: number | undefined;
+  cancellation?: 'managed' | undefined;
   prepare?: ((value: JsonValue) => Promise<JsonValue> | JsonValue) | undefined;
   assertBinding?: (() => Promise<void>) | undefined;
   execute(input: Input, context: ToolContext): Promise<ToolResult>;

@@ -61,7 +61,8 @@ export async function executeTools(calls: readonly ToolCall[], tools: readonly A
       }
       await tool.assertBinding?.();
     } catch (error) {
-      return settle(call, { outcome: signal.aborted ? 'not_started' : 'failed', content: errorMessage(error) });
+      const stale = (error as { code?: string } | undefined)?.code === 'MCP_STALE_BINDING';
+      return settle(call, { outcome: signal.aborted || stale ? 'not_started' : 'failed', content: errorMessage(error) });
     }
     if (signal.aborted) return settle(call, { outcome: 'not_started', content: 'Cancelled before dispatch' });
     await options.commit?.({
@@ -71,8 +72,9 @@ export async function executeTools(calls: readonly ToolCall[], tools: readonly A
     const timeout = timedSignal(signal, tool.timeoutMs ?? options.timeoutMs ?? 10_000);
     let acceptingProgress = true;
     let result: ToolResult;
+    let execution: Promise<ToolResult> | undefined;
     try {
-      result = await raceSignal(Promise.resolve().then(() => {
+      execution = Promise.resolve().then(() => {
         timeout.signal.throwIfAborted();
         return tool.execute(input, {
           invocationId: call.id, runId: options.runId ?? '', signal: timeout.signal,
@@ -81,7 +83,8 @@ export async function executeTools(calls: readonly ToolCall[], tools: readonly A
             try { assertJson(value, 2000); options.onProgress?.(call.id, value); } catch { /* Observers cannot change execution facts. */ }
           }
         });
-      }), timeout.signal);
+      });
+      result = await raceSignal(execution, timeout.signal);
       assertJson(result);
       if (typeof result.content !== 'string' || !['succeeded', 'failed', 'partial', 'denied', 'cancelled', 'not_started', 'unknown'].includes(result.outcome)) {
         throw new SDKError('INVALID_TOOL_RESULT', 'Invalid tool result');
@@ -90,8 +93,18 @@ export async function executeTools(calls: readonly ToolCall[], tools: readonly A
       result = {
         outcome: timeout.signal.aborted ? (tool.effect === 'read' ? 'cancelled' : 'unknown')
           : tool.effect === 'read' ? 'failed' : 'unknown',
-        content: errorMessage(error)
+        content: errorMessage(error),
+        ...(timeout.signal.aborted ? { cleanup: 'incomplete' as const } : {})
       };
+      if (timeout.signal.aborted && tool.cancellation === 'managed' && execution) {
+        const grace = timedSignal(new AbortController().signal, 2500);
+        try {
+          const settled = await raceSignal(execution, grace.signal);
+          assertJson(settled);
+          if (typeof settled.content === 'string') result = settled;
+        } catch { /* Unknown outcome remains explicit when managed cleanup fails. */ }
+        finally { grace.dispose(); }
+      }
     } finally { acceptingProgress = false; timeout.dispose(); }
     return settle(call, result);
   };

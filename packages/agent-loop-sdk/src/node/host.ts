@@ -36,21 +36,21 @@ export async function createNodeHost(options: NodeHostOptions): Promise<AgentHos
     if (allowed.length) tools.push(defineTool<{ command: string; args?: string[] }>({
       name: 'run_command', description: 'Run an explicitly allowed executable with argv. This is trusted-host execution, not an OS sandbox.',
       inputSchema: { type: 'object', properties: { command: { type: 'string', enum: allowed }, args: { type: 'array', maxItems: 100, items: { type: 'string', maxLength: 4096 } } }, required: ['command'], additionalProperties: false },
-      execution: 'exclusive', effect: 'external',
+      execution: 'exclusive', effect: 'external', cancellation: 'managed',
       async execute(input, ctx) {
         if (!allowed.includes(input.command)) throw new SDKError('COMMAND_DENIED', 'Executable not allowed');
         const result = await runCommand({ command: input.command, args: input.args ?? [], cwd, env: options.process?.environment ?? {}, signal: ctx.signal, onOutput: text => ctx.emitProgress(text) });
-        return { outcome: result.cleanup !== 'complete' || result.timedOut || result.cancelled ? 'unknown' : result.exitCode === 0 ? 'succeeded' : 'failed', content: result.stdout + result.stderr, data: jsonData(result) };
+        return { outcome: result.cleanup !== 'complete' || result.timedOut || result.cancelled ? 'unknown' : result.exitCode === 0 ? 'succeeded' : 'failed', content: result.stdout + result.stderr, data: jsonData(result), cleanup: result.cleanup };
       }
     }) as AgentTool);
     if (options.process.shell) tools.push(defineTool<{ command: string }>({
       name: 'run_shell', description: 'Execute shell code in explicitly enabled trusted-host mode; requires permission.',
       inputSchema: { type: 'object', properties: { command: { type: 'string', maxLength: 16_384 } }, required: ['command'], additionalProperties: false },
-      execution: 'exclusive', effect: 'external',
+      execution: 'exclusive', effect: 'external', cancellation: 'managed',
       async execute(input, ctx) {
         const windows = process.platform === 'win32';
         const result = await runCommand({ command: windows ? process.env.COMSPEC ?? 'cmd.exe' : '/bin/sh', args: [windows ? '/c' : '-c', input.command], cwd, env: options.process?.environment ?? {}, signal: ctx.signal, onOutput: text => ctx.emitProgress(text) });
-        return { outcome: result.cleanup !== 'complete' || result.timedOut || result.cancelled ? 'unknown' : result.exitCode === 0 ? 'succeeded' : 'failed', content: result.stdout + result.stderr };
+        return { outcome: result.cleanup !== 'complete' || result.timedOut || result.cancelled ? 'unknown' : result.exitCode === 0 ? 'succeeded' : 'failed', content: result.stdout + result.stderr, cleanup: result.cleanup };
       }
     }) as AgentTool);
   }

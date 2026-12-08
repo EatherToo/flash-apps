@@ -33,7 +33,7 @@ export function createWorkspaceTools(workspace: Workspace): AgentTool[] {
     defineTool<{ expectedRevision: string; files: { path: string; content: string }[] }>({
       name: 'write_files', description: 'Update files using expectedRevision; Node batches can be partial and are not filesystem transactions.',
       inputSchema: schema({ expectedRevision: { type: 'string' }, files: { type: 'array', minItems: 1, maxItems: 20, items: schema({ path: { type: 'string', maxLength: 200 }, content: { type: 'string', maxLength: 262144 } }, ['path', 'content']) } }, ['expectedRevision', 'files']),
-      execution: 'exclusive', effect: 'write',
+      execution: 'exclusive', effect: 'write', cancellation: 'managed',
       execute: async (i, ctx) => {
         ctx.signal.throwIfAborted();
         const receipt = await workspace.applyChanges({ ...i, operationId: ctx.invocationId });
@@ -43,7 +43,7 @@ export function createWorkspaceTools(workspace: Workspace): AgentTool[] {
     defineTool<{ path: string; expectedHash: string; oldText: string; newText: string }>({
       name: 'edit_file', description: 'Replace exactly one text occurrence after checking the current file hash.',
       inputSchema: schema({ path: { type: 'string' }, expectedHash: { type: 'string' }, oldText: { type: 'string', minLength: 1 }, newText: { type: 'string' } }, ['path', 'expectedHash', 'oldText', 'newText']),
-      execution: 'exclusive', effect: 'write',
+      execution: 'exclusive', effect: 'write', cancellation: 'managed',
       execute: async (i, ctx) => {
         const [file] = await workspace.readFiles([i.path]);
         if (!file || file.hash !== i.expectedHash) throw new SDKError('REVISION_CONFLICT', 'File content hash changed');

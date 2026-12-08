@@ -164,7 +164,7 @@ export class SkillManager implements SessionExtension {
       defineTool<{ snapshotId: string; path: string; args?: string[] }>({
         name: 'run_skill_script', description: 'Run an activated package script using the configured host executor; requires permission.',
         inputSchema: inputSchema({ snapshotId: { type: 'string' }, path: { type: 'string' }, args: { type: 'array', items: { type: 'string' }, maxItems: 100 } }, ['snapshotId', 'path']),
-        execution: 'exclusive', effect: 'external',
+        execution: 'exclusive', effect: 'external', cancellation: 'managed',
         execute: (i, ctx) => this.runScript(i.snapshotId, i.path, i.args ?? [], ctx)
       }) as AgentTool
     ];

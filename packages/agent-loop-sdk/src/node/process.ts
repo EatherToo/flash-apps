@@ -112,7 +112,7 @@ export function createNodeSkillExecutor(options: { mode: 'disabled' | 'trusted-h
         });
         return {
           outcome: result.cleanup === 'incomplete' || result.cancelled || result.timedOut ? 'unknown' : result.exitCode === 0 ? 'succeeded' : 'failed',
-          content: result.stdout + (result.stderr ? `\n${result.stderr}` : '')
+          content: result.stdout + (result.stderr ? `\n${result.stderr}` : ''), cleanup: result.cleanup
         };
       } finally { await rm(directory, { recursive: true, force: true }); }
     }
