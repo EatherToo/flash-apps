@@ -1,4 +1,72 @@
 import { expect, test } from '@playwright/test';
+import { PNG_BASE64 } from '../packages/agent-loop-sdk/src/testing-images.js';
+
+test('image upload is preserved across refresh and reaches the actual Dedicated Worker', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByLabel('Images')).toBeVisible({ timeout: 1000 });
+  await page.getByLabel('Images').setInputFiles({
+    name: 'pixel.png', mimeType: 'image/png', buffer: Buffer.from(PNG_BASE64, 'base64')
+  });
+  await page.getByRole('button', { name: 'Run image demo' }).click();
+  await expect(page.getByTestId('result')).toContainText('Image demo completed: 1 image(s)');
+  await expect(page.locator('#previews img')).toHaveCount(1);
+  await expect(page.locator('#previews img')).toHaveJSProperty('naturalWidth', 1);
+  await expect(page.locator('#previews img')).toHaveJSProperty('naturalHeight', 1);
+  await page.getByRole('button', { name: 'Run Worker demo' }).click();
+  await expect(page.getByTestId('result')).toContainText('worker demo completed: 1 image(s)');
+  await page.reload();
+  await page.getByRole('button', { name: 'Restore session' }).click();
+  await expect(page.getByTestId('result')).toContainText('Image demo completed: 1 image(s)');
+  await expect(page.locator('#previews img')).toHaveCount(1);
+});
+
+test('real browser automatically summarizes image history using native OpenAI vision blocks', async ({ page }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async png => {
+    const sdk = (window as any).flash;
+    const databaseName = `auto-vision-${crypto.randomUUID()}`;
+    const journal = await sdk.createIndexedDBJournal({ databaseName });
+    const writer = await journal.openWriter('auto');
+    const image = sdk.imageFromBase64(png, 'image/png');
+    await writer.commit({ commandId: 'seed', expectedSequence: 0, events: [
+      { type: 'message.committed', payload: { message: { id: 'old-image', role: 'user', content: [image] } } },
+      { type: 'message.committed', payload: { message: { id: 'old-work', role: 'assistant', content: 'x'.repeat(1500) } } }
+    ] });
+    await writer.close();
+    const bodies: any[] = [];
+    const model = sdk.createOpenAIAdapter({
+      contextWindowTokens: 2000, apiKey: () => 'fake-key',
+      fetch: async (_url: unknown, init: RequestInit) => {
+        bodies.push(JSON.parse(String(init.body)));
+        const text = bodies.length === 1 ? 'Earlier image: small PNG.' : 'done';
+        return new Response([
+          { choices: [{ delta: { content: text }, finish_reason: null }] },
+          { choices: [{ delta: {}, finish_reason: 'stop' }] },
+          { choices: [], usage: { prompt_tokens: 10, completion_tokens: 3 } }
+        ].map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n');
+      }
+    });
+    const host = await sdk.createBrowserHost({ databaseName });
+    try {
+      const session = await host.openSession({
+        sessionId: 'auto', model, modelId: 'vision', limits: { maxOutputTokens: 100 },
+        context: {
+          safetyMarginTokens: 0, triggerRatio: 0.8, targetRatio: 0.5, keepRecentGroups: 1, summaryMaxOutputTokens: 100,
+          estimateTokens: (request: any) => request.messages.reduce((n: number, message: any) => n + sdk.messageText(message.content).length + sdk.messageImages(message.content).length * 100, 0)
+        }
+      });
+      const outcome = await (await session.start({ text: 'current user goal' })).result;
+      const events = await journal.read('auto');
+      return { outcome, bodies, replacements: events.filter((event: any) => event.type === 'context.compacted').length };
+    } finally { await host.close(); await journal.dispose(); }
+  }, PNG_BASE64);
+  expect(result.outcome.status).toBe('completed');
+  expect(result.replacements).toBe(1);
+  expect(result.bodies).toHaveLength(2);
+  expect(result.bodies[0].messages.some((message: any) => Array.isArray(message.content) && message.content.some((part: any) => part.type === 'image_url'))).toBe(true);
+  expect(result.bodies[1].messages.some((message: any) => message.content === 'current user goal')).toBe(true);
+  expect(result.outcome.usage.attempts).toBe(2);
+});
 
 test('browser host persists real IndexedDB history across a page reload', async ({ page }) => {
   await page.goto('/');
