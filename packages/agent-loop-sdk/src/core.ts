@@ -1,4 +1,4 @@
-import { aggregateUsage, jsonData, newId, SDKError } from './contracts.js';
+import { aggregateUsage, errorMessage, jsonData, newId, SDKError } from './contracts.js';
 import type { AgentTool, Limits, Message, ModelAdapter, ModelRequest, Observation, ToolCall, UsageRecord } from './contracts.js';
 import type { PendingEvent } from './journal.js';
 import { eventObject } from './journal.js';
@@ -30,12 +30,24 @@ export interface LoopDependencies {
   previousContextUsage?: () => { request: ModelRequest; usage: UsageRecord } | undefined;
 }
 export interface LoopOutcome { status: 'completed' | 'stopped'; reason: string; usage: UsageRecord[] }
+export class LoopExecutionError extends SDKError {
+  readonly usage: readonly UsageRecord[];
+  constructor(error: unknown, usage: readonly UsageRecord[]) {
+    super(error instanceof SDKError ? error.code : 'LOOP_ERROR', errorMessage(error));
+    this.cause = error;
+    this.usage = structuredClone(usage);
+  }
+}
 
 /** Portable driver. Persistence, input scheduling and capabilities are injected by its owner. */
 export async function runLoop(ctx: LoopDependencies): Promise<LoopOutcome> {
+  const usage: UsageRecord[] = [];
+  try { return await runLoopInternal(ctx, usage); }
+  catch (error) { throw new LoopExecutionError(error, usage); }
+}
+async function runLoopInternal(ctx: LoopDependencies, usage: UsageRecord[]): Promise<LoopOutcome> {
   const pricedBudget = ctx.limits.maxCostUsd > 0 && ctx.limits.maxCostUsd < Number.MAX_VALUE;
   if (pricedBudget && !ctx.estimateCost) throw new SDKError('COST_ESTIMATOR_REQUIRED', 'A USD budget requires a cost estimator/pricing policy');
-  const usage: UsageRecord[] = [];
   let usedTools = 0, attempts = 0, auxiliaryCalls = 0, storageFailure = false;
   const commit = async (events: PendingEvent[]) => {
     try { await ctx.commit(events.map(event => ({ ...event, runId: ctx.runId }))); }
@@ -66,7 +78,7 @@ export async function runLoop(ctx: LoopDependencies): Promise<LoopOutcome> {
         signal: deadline.signal,
         maxAttempts: Math.min(ctx.limits.maxAttemptsPerStep, ctx.limits.maxTotalAttempts - attempts, pricedBudget || auxiliary ? 1 : Infinity),
         estimateCost: ctx.estimateCost,
-        onAttemptStart: async attemptId => { attempts++; await commit([{ type: 'attempt.started', payload: { attemptId, step, purpose: request.purpose ?? 'main' } }]); },
+        onAttemptStart: async attemptId => { attempts++; await commit([{ type: 'attempt.started', payload: { attemptId, step, purpose: request.purpose ?? 'main', provider: ctx.model.id, model: ctx.modelId } }]); },
         onAttempt: async attempt => { usage.push(attempt.usage); await commit([{ type: 'attempt.settled', payload: jsonData(attempt) }]); },
         onObservation: event => ctx.observe?.({ ...event, runId: ctx.runId, purpose: request.purpose ?? 'main' })
       });
@@ -80,7 +92,8 @@ export async function runLoop(ctx: LoopDependencies): Promise<LoopOutcome> {
     ...(ctx.protectedMessageIds ? { protectedMessageIds: ctx.protectedMessageIds } : {}),
     canSummarize: () => auxiliaryCalls < ctx.limits.maxAuxiliaryCalls && attempts < ctx.limits.maxTotalAttempts && !spendingReason(),
     summarize: async request => (await runRequest(request, currentStep)).response,
-    commit, isStorageFailure: () => storageFailure, observe: ctx.observe
+    commit, isStorageFailure: () => storageFailure, observe: ctx.observe,
+    blockingReason: () => spendingReason() ?? (attempts >= ctx.limits.maxTotalAttempts ? 'attempt_limit' : undefined)
   }) : undefined;
   const previous = ctx.previousContextUsage?.();
   if (compactor && previous && previous.request.model === ctx.modelId && previous.usage.provider === ctx.model.id) {

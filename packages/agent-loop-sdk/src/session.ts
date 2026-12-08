@@ -3,7 +3,7 @@ import type { AgentTool, JsonValue, Limits, Message, ModelAdapter, ModelRequest,
 import { createMemoryJournal, eventObject, projectSession } from './journal.js';
 import type { JournalEvent, JournalStore, JournalWriter, PendingEvent } from './journal.js';
 import { ObservationHub, raceSignal, timedSignal } from './lifecycle.js';
-import { runLoop } from './core.js';
+import { LoopExecutionError, runLoop } from './core.js';
 import { buildSummaryMessages, groupMessages, planCompaction, SUMMARY_INSTRUCTIONS } from './context.js';
 import { runModelStep } from './model.js';
 import { messageText, normalizeUserInput } from './images.js';
@@ -231,6 +231,7 @@ export class AgentSession {
     const timeout = timedSignal(run.controller.signal, this.limits.maxRunDurationMs);
     const signal = timeout.signal;
     let status: RunResult['status'] = 'completed', reason = 'model_stop', failure: string | undefined;
+    let inMemoryUsage: readonly UsageRecord[] | undefined;
     const startUsage = projectSession(this.events).usage.length;
     const append = (event: PendingEvent) => this.commit([{ ...event, runId: run.id }]);
     try {
@@ -279,8 +280,9 @@ export class AgentSession {
             return this.options.authorize ? this.options.authorize(tool, input, id, toolSignal) : tool.effect === 'read';
         }
       });
-      status = outcome.status; reason = outcome.reason;
+      status = outcome.status; reason = outcome.reason; inMemoryUsage = outcome.usage;
     } catch (error) {
+      if (error instanceof LoopExecutionError) inMemoryUsage = error.usage;
       failure = errorMessage(error);
       if (this.storageFault) { status = 'failed'; reason = 'storage_error'; }
       else if (signal.aborted) { status = run.controller.signal.aborted ? 'cancelled' : 'stopped'; reason = run.controller.signal.aborted ? 'user_cancelled' : 'time_limit'; }
@@ -288,8 +290,23 @@ export class AgentSession {
     }
     timeout.dispose();
     const projection = projectSession(this.events);
+    const runUsage = [...(inMemoryUsage ?? projection.usage.slice(startUsage))];
+    const recordedAttempts = new Set(runUsage.map(record => record.attemptId));
+    for (const event of this.events) {
+      if (event.type !== 'attempt.started' || event.runId !== run.id) continue;
+      const payload = eventObject(event.payload);
+      if (typeof payload.attemptId !== 'string' || recordedAttempts.has(payload.attemptId)) continue;
+      runUsage.push({
+        attemptId: payload.attemptId,
+        purpose: payload.purpose === 'compaction' || payload.purpose === 'auxiliary' ? payload.purpose : 'main',
+        provider: typeof payload.provider === 'string' ? payload.provider : this.options.model.id,
+        model: typeof payload.model === 'string' ? payload.model : this.options.modelId,
+        completeness: 'unknown'
+      });
+      recordedAttempts.add(payload.attemptId);
+    }
     const result: RunResult = {
-      runId: run.id, status, reason, usage: aggregateUsage(projection.usage.slice(startUsage)),
+      runId: run.id, status, reason, usage: aggregateUsage(runUsage),
       unresolvedInvocations: projection.unresolvedInvocations, durability: this.storageFault ? 'uncertain' : 'committed',
       cleanup: this.events.some(e => e.runId === run.id && e.type === 'tool.settled' && eventObject(e.payload).cleanup === 'incomplete') ? 'incomplete' : 'complete',
       ...(failure ? { error: failure } : {})

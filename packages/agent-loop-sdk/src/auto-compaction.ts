@@ -18,6 +18,7 @@ export interface CompactionDependencies {
   summarize(request: ModelRequest): Promise<ModelResponse>;
   commit(events: PendingEvent[]): Promise<void>;
   isStorageFailure(): boolean;
+  blockingReason?(): string | undefined;
   observe?: ((event: Observation) => void) | undefined;
 }
 export class AutoCompactor {
@@ -101,6 +102,11 @@ export class AutoCompactor {
     } catch (error) {
       if (this.ctx.isStorageFailure() || this.ctx.signal.aborted) throw error;
       if (error instanceof SDKError && ['STORAGE_ERROR', 'ATTEMPT_LIMIT', 'BUDGET_LIMIT', 'BUDGET_UNVERIFIABLE', 'CONTEXT_PROJECTION_ERROR'].includes(error.code)) throw error;
+      const blocked = this.ctx.blockingReason?.();
+      if (blocked) {
+        await this.ctx.commit([{ type: 'context.compaction.failed', payload: { reason: blocked, sourceContextRevision: revision ?? null } }]);
+        throw new SDKError(blocked.toUpperCase(), 'Run request budget prevents further context work');
+      }
       await this.ctx.commit([{ type: 'context.compaction.failed', payload: {
         reason: error instanceof SDKError ? error.code : 'summary_failed',
         sourceContextRevision: revision ?? null

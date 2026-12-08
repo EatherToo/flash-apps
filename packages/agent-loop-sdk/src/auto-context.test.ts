@@ -31,6 +31,104 @@ function modelWithSummary(requests: ModelRequest[], summary = 'Earlier work is c
 }
 
 describe('automatic token-pressure compaction', () => {
+  it('uses adapter window metadata when the Session only customizes the context policy', async () => {
+    const journal = createMemoryJournal(), requests: ModelRequest[] = [];
+    await seed(journal, 'metadata');
+    const { contextWindowTokens: _window, ...context } = policy();
+    const session = await openSession({
+      sessionId: 'metadata', journal, model: { ...modelWithSummary(requests), contextWindowTokens: 2000 },
+      modelId: 'm', limits: { maxOutputTokens: 100 }, context
+    });
+    try {
+      expect((await (await session.start({ text: 'goal' })).result).status).toBe('completed');
+      expect(requests.map(r => r.purpose)).toEqual(['compaction', 'main']);
+    } finally { await session.close(); }
+  });
+
+  it('uses observed context usage from a previous Run instead of resetting pressure at every send', async () => {
+    let calls = 0;
+    const model: ModelAdapter = { id: 'calibrated', async *stream() {
+      calls++;
+      yield { type: 'text', delta: 'a'.repeat(600) };
+      yield { type: 'usage', usage: { inputTokens: 1000, outputTokens: 1, contextTokens: 1000 } };
+      yield { type: 'finish', reason: 'stop' };
+    } };
+    const session = await createSession({ model, modelId: 'm', limits: { maxOutputTokens: 100 }, context: policy() });
+    try {
+      await (await session.start({ text: 'goal' })).result;
+      const result = await (await session.start({ text: 'followup' })).result;
+      expect(result.reason).toBe('context_limit');
+      expect(calls).toBe(1);
+    } finally { await session.close(); }
+  });
+
+  it('bounds repeated pressure episodes and never recursively requests summaries', async () => {
+    const journal = createMemoryJournal(), requests: ModelRequest[] = [];
+    await seed(journal, 'bounded');
+    let main = 0;
+    const model: ModelAdapter = { id: 'test', async *stream(request) {
+      requests.push(request);
+      if (request.purpose === 'compaction') { yield { type: 'text', delta: 'Earlier work.' }; yield { type: 'finish', reason: 'stop' }; return; }
+      main++;
+      yield { type: 'text', delta: 'a'.repeat(300) };
+      yield { type: 'tool.start', id: `t${main}`, name: 'read' };
+      yield { type: 'tool.delta', id: `t${main}`, delta: '{}' };
+      yield { type: 'finish', reason: 'tool_calls' };
+    } };
+    const tool: AgentTool = { name: 'read', description: 'read', inputSchema: { type: 'object' }, effect: 'read', execution: 'exclusive',
+      async execute() { return { outcome: 'succeeded', content: 'r'.repeat(500) }; } };
+    const session = await openSession({
+      sessionId: 'bounded', journal, model, modelId: 'm', tools: [tool],
+      limits: { maxOutputTokens: 100 }, context: { ...policy(), maxCompactionsPerRun: 1 }
+    });
+    try {
+      const result = await (await session.start({ text: 'goal' })).result;
+      expect(result.reason).toBe('context_limit');
+      expect(requests.filter(r => r.purpose === 'compaction')).toHaveLength(1);
+      expect(main).toBe(3);
+    } finally { await session.close(); }
+  });
+
+  it('prioritizes an unverifiable monetary budget over an invalid summary', async () => {
+    const journal = createMemoryJournal(), requests: ModelRequest[] = [];
+    await seed(journal, 'unknown-summary-cost');
+    const model: ModelAdapter = { id: 'test', async *stream(request) {
+      requests.push(request); yield { type: 'text', delta: 'partial' }; yield { type: 'finish', reason: 'length' };
+    } };
+    const session = await openSession({
+      sessionId: 'unknown-summary-cost', journal, model, modelId: 'm',
+      limits: { maxOutputTokens: 100, maxCostUsd: 0.01 }, estimateCost: () => undefined, context: policy()
+    });
+    try {
+      const result = await (await session.start({ text: 'goal' })).result;
+      expect(result.reason).toBe('budget_unverifiable');
+      expect(requests.map(r => r.purpose)).toEqual(['compaction']);
+      expect((await journal.read('unknown-summary-cost')).some(e => e.type === 'context.compacted')).toBe(false);
+    } finally { await session.close(); }
+  });
+
+  it('preserves actual auxiliary usage when its durable settlement fails', async () => {
+    const memory = createMemoryJournal(), requests: ModelRequest[] = [];
+    await seed(memory, 'summary-storage-failure');
+    const journal: JournalStore = {
+      read: id => memory.read(id),
+      async openWriter(id) {
+        const writer = await memory.openWriter(id);
+        return { ...writer, async commit(command) {
+          if (command.events.some(e => e.type === 'attempt.settled')) throw new Error('disk full');
+          return writer.commit(command);
+        } };
+      }
+    };
+    const session = await openSession({ sessionId: 'summary-storage-failure', journal, model: modelWithSummary(requests), modelId: 'm', limits: { maxOutputTokens: 100 }, context: policy() });
+    try {
+      const result = await (await session.start({ text: 'goal' })).result;
+      expect(result).toMatchObject({ status: 'failed', reason: 'storage_error', durability: 'uncertain' });
+      expect(result.usage).toMatchObject({ attempts: 1, inputTokensKnown: 100, outputTokensKnown: 10 });
+      expect(requests.map(r => r.purpose)).toEqual(['compaction']);
+      expect((await memory.read('summary-storage-failure')).some(e => e.type === 'context.compacted')).toBe(false);
+    } finally { await session.close(); }
+  });
   it('does not request a summary at low pressure', async () => {
     const requests: ModelRequest[] = [];
     const session = await createSession({ model: modelWithSummary(requests), modelId: 'm', limits: { maxOutputTokens: 100 }, context: policy() });

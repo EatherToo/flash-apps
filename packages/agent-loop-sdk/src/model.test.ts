@@ -4,6 +4,22 @@ import type { ModelAdapter, ModelEvent } from './contracts.js';
 import { createAnthropicAdapter, createOpenAIAdapter } from './providers.js';
 
 describe('model transport and attempt isolation', () => {
+  it('standardizes real context usage without double-counting cached OpenAI tokens', async () => {
+    const request = { model: 'm', messages: [], tools: [], maxOutputTokens: 100 };
+    const anthropic = createAnthropicAdapter({ apiKey: () => 'key', fetch: async () => new Response([
+      { type: 'message_start', message: { usage: { input_tokens: 10, cache_read_input_tokens: 100, cache_creation_input_tokens: 20 } } },
+      { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 2 } },
+      { type: 'message_stop' }
+    ].map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('')) });
+    const a = await runModelStep(anthropic, request, { signal: new AbortController().signal });
+    expect(a.usage[0]).toMatchObject({ inputTokens: 10, cacheReadTokens: 100, cacheWriteTokens: 20, contextTokens: 130 });
+    const openai = createOpenAIAdapter({ apiKey: () => 'key', fetch: async () => new Response([
+      { choices: [{ delta: {}, finish_reason: 'stop' }] },
+      { choices: [], usage: { prompt_tokens: 120, completion_tokens: 2, prompt_tokens_details: { cached_tokens: 100 } } }
+    ].map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n') });
+    const b = await runModelStep(openai, request, { signal: new AbortController().signal });
+    expect(b.usage[0]).toMatchObject({ inputTokens: 120, cacheReadTokens: 100, contextTokens: 120 });
+  });
   it('parses multiline SSE and arbitrary UTF-8 byte boundaries', async () => {
     const data = new TextEncoder().encode(': ping\r\nevent: message\r\ndata: {"text":\r\ndata: "中文"}\r\n\r\n');
     const body = new ReadableStream<Uint8Array>({ start(c) { for (const byte of data) c.enqueue(new Uint8Array([byte])); c.close(); } });
