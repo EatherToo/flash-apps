@@ -9,6 +9,7 @@ interface ProviderOptions {
   baseUrl?: string;
   fetch?: typeof globalThis.fetch;
   supportsImages?: boolean;
+  contextWindowTokens?: number;
 }
 async function requestStream(url: string, headers: Record<string, string>, body: unknown, signal: AbortSignal, fetcher: typeof fetch): Promise<Response> {
   let response: Response;
@@ -74,6 +75,7 @@ export function createOpenAIAdapter(options: ProviderOptions): ModelAdapter {
   return {
     id: 'openai',
     supportsImages: options.supportsImages ?? true,
+    contextWindowTokens: options.contextWindowTokens,
     async *stream(request, signal) {
       validateImageMessages(request.messages, options.supportsImages);
       const key = await options.apiKey();
@@ -89,7 +91,7 @@ export function createOpenAIAdapter(options: ProviderOptions): ModelAdapter {
         const data = JSON.parse(frame.data);
         if (data.error) throw new SDKError('PROVIDER_ERROR', String(data.error.message ?? 'Provider stream error'), false);
         if (data.usage) yield { type: 'usage', usage: {
-          inputTokens: data.usage.prompt_tokens, outputTokens: data.usage.completion_tokens,
+          inputTokens: data.usage.prompt_tokens, outputTokens: data.usage.completion_tokens, contextTokens: data.usage.prompt_tokens,
           cacheReadTokens: data.usage.prompt_tokens_details?.cached_tokens, reasoningTokens: data.usage.completion_tokens_details?.reasoning_tokens
         } };
         for (const choice of data.choices ?? []) {
@@ -145,6 +147,7 @@ export function createAnthropicAdapter(options: ProviderOptions): ModelAdapter {
   return {
     id: 'anthropic',
     supportsImages: options.supportsImages ?? true,
+    contextWindowTokens: options.contextWindowTokens,
     async *stream(request, signal): AsyncGenerator<ModelEvent> {
       validateImageMessages(request.messages, options.supportsImages);
       const key = await options.apiKey();
@@ -158,14 +161,19 @@ export function createAnthropicAdapter(options: ProviderOptions): ModelAdapter {
       }, signal, options.fetch ?? globalThis.fetch);
       const calls = new Map<number, string>();
       const thinking = new Map<number, Record<string, string>>();
-      let reason: string | undefined, stopped = false;
+      let reason: string | undefined, stopped = false, cacheRead = 0, cacheWrite = 0;
       for await (const frame of parseSSE(response.body!, signal)) {
         const data = JSON.parse(frame.data);
         if (data.type === 'error') throw new SDKError('PROVIDER_ERROR', String(data.error?.message ?? 'Provider error'), data.error?.type === 'overloaded_error');
-        if (data.type === 'message_start' && data.message?.usage) yield { type: 'usage', usage: {
-          inputTokens: data.message.usage.input_tokens, outputTokens: data.message.usage.output_tokens,
-          cacheReadTokens: data.message.usage.cache_read_input_tokens, cacheWriteTokens: data.message.usage.cache_creation_input_tokens
-        } };
+        if (data.type === 'message_start' && data.message?.usage) {
+          cacheRead = data.message.usage.cache_read_input_tokens ?? 0;
+          cacheWrite = data.message.usage.cache_creation_input_tokens ?? 0;
+          yield { type: 'usage', usage: {
+            inputTokens: data.message.usage.input_tokens, outputTokens: data.message.usage.output_tokens,
+            cacheReadTokens: data.message.usage.cache_read_input_tokens, cacheWriteTokens: data.message.usage.cache_creation_input_tokens,
+            contextTokens: (data.message.usage.input_tokens ?? 0) + cacheRead + cacheWrite
+          } };
+        }
         if (data.type === 'content_block_start') {
           const block = data.content_block;
           if (block.type === 'tool_use') { calls.set(data.index, block.id); yield { type: 'tool.start', id: block.id, name: block.name }; }
@@ -185,7 +193,10 @@ export function createAnthropicAdapter(options: ProviderOptions): ModelAdapter {
         }
         if (data.type === 'message_delta') {
           reason = data.delta?.stop_reason ?? reason;
-          if (data.usage) yield { type: 'usage', usage: { inputTokens: data.usage.input_tokens, outputTokens: data.usage.output_tokens } };
+          if (data.usage) yield { type: 'usage', usage: {
+            inputTokens: data.usage.input_tokens, outputTokens: data.usage.output_tokens,
+            ...(data.usage.input_tokens !== undefined ? { contextTokens: data.usage.input_tokens + cacheRead + cacheWrite } : {})
+          } };
         }
         if (data.type === 'message_stop') stopped = true;
       }

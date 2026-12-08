@@ -73,6 +73,7 @@ export function createMemoryJournal(): JournalStore {
 
 export interface SessionProjection {
   lastSequence: number;
+  contextRevision: number;
   messages: Message[];
   usage: UsageRecord[];
   interruptedRuns: string[];
@@ -84,7 +85,7 @@ export function eventObject(value: JsonValue): Record<string, JsonValue> {
   return value;
 }
 export function projectSession(events: readonly JournalEvent[]): SessionProjection {
-  const result: SessionProjection = { lastSequence: 0, messages: [], usage: [], interruptedRuns: [], unresolvedInvocations: [] };
+  const result: SessionProjection = { lastSequence: 0, contextRevision: 0, messages: [], usage: [], interruptedRuns: [], unresolvedInvocations: [] };
   const activeRuns = new Set<string>();
   const invocations = new Map<string, string>();
   for (const event of events) {
@@ -96,11 +97,13 @@ export function projectSession(events: readonly JournalEvent[]): SessionProjecti
       activeRuns.delete(event.runId);
       if (payload.result) result.lastResult = structuredClone(payload.result) as unknown as RunResult;
     }
-    if (event.type === 'message.committed') result.messages.push(structuredClone(payload.message) as unknown as Message);
+    if (event.type === 'message.committed') { result.messages.push(structuredClone(payload.message) as unknown as Message); result.contextRevision++; }
     if (event.type === 'attempt.settled' && payload.usage) result.usage.push(structuredClone(payload.usage) as unknown as UsageRecord);
     if (event.type === 'tool.started') invocations.set(String(payload.invocationId), 'running');
     if (event.type === 'tool.settled') invocations.set(String(payload.invocationId), String(payload.outcome));
-    if ((event.type === 'context.compacted' || event.type === 'context.repaired') && Array.isArray(payload.messages)) result.messages = structuredClone(payload.messages) as unknown as Message[];
+    if ((event.type === 'context.compacted' || event.type === 'context.repaired') && Array.isArray(payload.messages)) {
+      result.messages = structuredClone(payload.messages) as unknown as Message[]; result.contextRevision++;
+    }
   }
   result.interruptedRuns = [...activeRuns];
   result.unresolvedInvocations = [...invocations].filter(([, state]) => state === 'running' || state === 'unknown').map(([id]) => id);

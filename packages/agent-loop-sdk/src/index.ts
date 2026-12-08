@@ -11,3 +11,5 @@ export type { Workspace, FileSnapshot, ChangeCommand, ChangeReceipt } from './wo
 export type { HostSessionOptions } from './host.js';
 export { groupMessages, planCompaction } from './context.js';
 export * from './images.js';
+export { ContextMeter, estimateRequestTokens, resolveContextPolicy } from './context-pressure.js';
+export type { AutoContextOptions, TokenEstimator, ContextMeasurement, ResolvedContextPolicy } from './context-pressure.js';

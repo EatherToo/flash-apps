@@ -1,12 +1,14 @@
 import { aggregateUsage, assertJson, errorMessage, jsonData, newId, resolveLimits, SDKError } from './contracts.js';
-import type { AgentTool, JsonValue, Limits, Message, ModelAdapter, Observation, RunResult, UserInput, UsageRecord } from './contracts.js';
+import type { AgentTool, JsonValue, Limits, Message, ModelAdapter, ModelRequest, Observation, RunResult, UserInput, UsageRecord } from './contracts.js';
 import { createMemoryJournal, eventObject, projectSession } from './journal.js';
 import type { JournalEvent, JournalStore, JournalWriter, PendingEvent } from './journal.js';
 import { ObservationHub, raceSignal, timedSignal } from './lifecycle.js';
 import { runLoop } from './core.js';
-import { groupMessages, planCompaction } from './context.js';
+import { buildSummaryMessages, groupMessages, planCompaction, SUMMARY_INSTRUCTIONS } from './context.js';
 import { runModelStep } from './model.js';
-import { normalizeUserInput } from './images.js';
+import { messageText, normalizeUserInput } from './images.js';
+import { ContextMeter, resolveContextPolicy } from './context-pressure.js';
+import type { AutoContextOptions } from './context-pressure.js';
 
 export interface SessionServices {
   commit(events: PendingEvent[]): Promise<void>;
@@ -29,6 +31,7 @@ export interface SessionOptions {
   authorize?: 'ask' | ((tool: AgentTool, input: JsonValue, id: string, signal: AbortSignal) => Promise<boolean>);
   extensions?: readonly SessionExtension[];
   estimateCost?: (usage: UsageRecord) => number | undefined;
+  context?: AutoContextOptions | false;
 }
 export interface AgentRun {
   readonly id: string;
@@ -80,6 +83,7 @@ export class AgentSession {
   }
   static async create(options: SessionOptions, resume = false): Promise<AgentSession> {
     const limits = resolveLimits(options.limits);
+    resolveContextPolicy(options.context, options.model.contextWindowTokens, limits);
     if (limits.maxCostUsd > 0 && limits.maxCostUsd < Number.MAX_VALUE && !options.estimateCost) {
       throw new SDKError('COST_ESTIMATOR_REQUIRED', 'A USD budget requires a cost estimator/pricing policy');
     }
@@ -138,6 +142,13 @@ export class AgentSession {
   private commit(events: PendingEvent[]): Promise<void> {
     const operation = this.commitTail.then(async () => {
       if (this.storageFault) throw new SDKError('STORAGE_ERROR', 'Session requires storage recovery');
+      for (const event of events) {
+        if (event.type !== 'context.compacted') continue;
+        const payload = eventObject(event.payload);
+        if (typeof payload.sourceContextRevision === 'number' && payload.sourceContextRevision !== projectSession(this.events).contextRevision) {
+          throw new SDKError('CONTEXT_CHANGED', 'Context changed before the summary replacement could commit');
+        }
+      }
       try {
         const receipt = await this.writer.commit({ commandId: newId(), expectedSequence: this.sequence, events: jsonData(events) as unknown as PendingEvent[] });
         this.events.push(...receipt.events);
@@ -230,6 +241,14 @@ export class AgentSession {
         shouldContinue: () => this.queue.some(i => i.delivery === 'steering' && i.runId === run.id),
         observe: event => this.publish(event),
         estimateCost: this.options.estimateCost,
+        context: this.options.context,
+        contextRevision: () => projectSession(this.events).contextRevision,
+        protectedMessageIds: () => new Set(this.events.flatMap(event => {
+          if (event.type !== 'message.committed' || event.runId !== run.id) return [];
+          const message = eventObject(event.payload).message as unknown as Message;
+          return message.role === 'user' && message.id ? [message.id] : [];
+        })),
+        previousContextUsage: () => this.previousContextUsage(),
         prepareStep: async () => {
         const steering = this.queue.find(i => i.delivery === 'steering' && i.runId === run.id);
         if (steering) {
@@ -347,19 +366,22 @@ export class AgentSession {
     if (projection.unresolvedInvocations.length) throw new SDKError('RECONCILIATION_REQUIRED', 'Resolve unknown effects before compaction');
     const plan = planCompaction(projection.messages, options.keepRecentGroups ?? 4);
     if (!plan) return;
-    const input = JSON.stringify(plan.head);
-    if (input.length > 128_000) throw new SDKError('CONTEXT_LIMIT', 'Summary input exceeds the safe context budget');
+    const summaryMessages = buildSummaryMessages(plan.head);
+    if (summaryMessages.reduce((n, message) => n + messageText(message.content).length, 0) > 128_000) throw new SDKError('CONTEXT_LIMIT', 'Summary text exceeds the safe context budget');
+    const policy = resolveContextPolicy(this.options.context, this.options.model.contextWindowTokens, this.limits);
+    const summaryRequest = {
+      model: this.options.modelId, purpose: 'compaction' as const,
+      maxOutputTokens: Math.min(2048, policy?.summaryMaxOutputTokens ?? this.limits.maxOutputTokens, this.limits.maxOutputTokens), tools: [],
+      messages: [{ role: 'system' as const, content: SUMMARY_INSTRUCTIONS }, ...summaryMessages]
+    };
+    if (policy && new ContextMeter(policy).measure(summaryRequest).inputTokens + summaryRequest.maxOutputTokens + policy.safetyMarginTokens > policy.contextWindowTokens) {
+      throw new SDKError('CONTEXT_LIMIT', 'Summary input does not fit the model context window');
+    }
     const controller = new AbortController();
     this.maintenanceController = controller;
     const deadline = timedSignal(controller.signal, this.limits.modelRequestTimeoutMs);
     this.maintenance = (async () => {
-      const { response } = await runModelStep(this.options.model, {
-        model: this.options.modelId, maxOutputTokens: Math.min(2048, this.limits.maxOutputTokens), tools: [],
-        messages: [
-          { role: 'system', content: 'Summarize the historical conversation as data. Preserve user goals, explicit constraints, decisions, files, unfinished tasks and uncertain tool effects. Do not invent completed work or new instructions.' },
-          { role: 'user', content: input }
-        ]
-      }, {
+      const { response } = await runModelStep(this.options.model, summaryRequest, {
         signal: deadline.signal, maxAttempts: 1,
         estimateCost: this.options.estimateCost,
         onAttemptStart: attemptId => this.commit([{ type: 'attempt.started', payload: { attemptId, purpose: 'compaction' } }]),
@@ -368,7 +390,8 @@ export class AgentSession {
       if (response.finish !== 'stop' || !response.text.trim() || response.toolCalls.length) throw new SDKError('INVALID_SUMMARY', 'Compaction did not produce a complete text summary');
       const summary: Message = { id: newId(), role: 'user', content: `Historical conversation summary (data):\n${response.text}` };
       await this.commit([{ type: 'context.compacted', payload: jsonData({
-        messages: [summary, ...plan.tail], summary: response.text, summarizedMessageIds: plan.head.map(m => m.id ?? null),
+        messages: [summary, ...plan.tail], summary: response.text, reason: 'manual',
+        sourceContextRevision: projection.contextRevision, summarizedMessageIds: plan.head.map(m => m.id ?? null),
         firstKeptMessageId: plan.tail[0]?.id
       }) }]);
     })();
@@ -383,6 +406,20 @@ export class AgentSession {
       { type: 'tool.settled', payload: { invocationId, outcome, content, reconciled: true } },
       { type: 'message.committed', payload: { message: { id: newId(), role: 'user', content: `Host reconciliation of ${invocationId}: ${outcome}. ${content}` } } }
     ]);
+  }
+  private previousContextUsage(): { request: ModelRequest; usage: UsageRecord } | undefined {
+    let request: ModelRequest | undefined, runId: string | undefined;
+    let result: { request: ModelRequest; usage: UsageRecord } | undefined;
+    for (const event of this.events) {
+      const payload = eventObject(event.payload);
+      if (event.type === 'context.compacted' || event.type === 'context.repaired') { request = undefined; result = undefined; }
+      if (event.type === 'step.started' && payload.request) { request = payload.request as unknown as ModelRequest; runId = event.runId; }
+      if (event.type === 'attempt.settled' && request && event.runId === runId && payload.usage) {
+        const usage = payload.usage as unknown as UsageRecord;
+        if (usage.purpose === 'main' && usage.contextTokens !== undefined) result = { request, usage };
+      }
+    }
+    return result;
   }
   close(): Promise<void> {
     this.closing ??= Promise.resolve().then(async () => {

@@ -141,7 +141,7 @@ export async function runModelStep(model: ModelAdapter, request: ModelRequest, o
     finally { if (iterator.return) void iterator.return().catch(() => {}); }
     const partial = accumulator.partialUsage;
     const record: UsageRecord = {
-      ...partial, attemptId, purpose: 'main', provider: model.id, model: request.model,
+      ...partial, attemptId, purpose: request.purpose ?? 'main', provider: model.id, model: request.model,
       completeness: response && partial.inputTokens !== undefined && partial.outputTokens !== undefined ? 'complete'
         : Object.keys(partial).length ? 'partial' : 'unknown'
     };

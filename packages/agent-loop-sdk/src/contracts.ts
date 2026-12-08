@@ -70,6 +70,7 @@ export interface Limits {
   maxModelCalls: number;
   maxAttemptsPerStep: number;
   maxTotalAttempts: number;
+  maxAuxiliaryCalls: number;
   maxToolCalls: number;
   maxParallelTools: number;
   maxRunDurationMs: number;
@@ -80,7 +81,7 @@ export interface Limits {
 }
 export function resolveLimits(input: Partial<Limits> = {}): Readonly<Limits> {
   const defaults: Limits = {
-    maxModelCalls: 12, maxAttemptsPerStep: 3, maxTotalAttempts: 24, maxToolCalls: 40,
+    maxModelCalls: 12, maxAttemptsPerStep: 3, maxTotalAttempts: 24, maxAuxiliaryCalls: 2, maxToolCalls: 40,
     maxParallelTools: 1, maxRunDurationMs: 180_000, modelRequestTimeoutMs: 90_000,
     toolTimeoutMs: 10_000, maxCostUsd: Number.MAX_VALUE, maxOutputTokens: 4096
   };
@@ -141,6 +142,7 @@ export interface Message {
 }
 export interface ModelRequest {
   model: string; messages: readonly Message[]; tools: readonly ToolDeclaration[]; maxOutputTokens: number;
+  purpose?: 'main' | 'compaction' | 'auxiliary';
 }
 export interface ToolDeclaration { name: string; description: string; inputSchema: JsonSchema }
 export type ModelEvent =
@@ -155,6 +157,7 @@ export interface ModelAdapter {
   id: string;
   /** Explicit false rejects vision inputs locally. Unspecified custom adapters receive the original parts. */
   supportsImages?: boolean | undefined;
+  contextWindowTokens?: number | undefined;
   stream(request: ModelRequest, signal: AbortSignal): AsyncIterable<ModelEvent>;
 }
 export interface ToolResult {
