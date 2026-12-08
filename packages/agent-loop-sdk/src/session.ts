@@ -4,6 +4,8 @@ import { createMemoryJournal, eventObject, projectSession } from './journal.js';
 import type { JournalEvent, JournalStore, JournalWriter, PendingEvent } from './journal.js';
 import { ObservationHub, raceSignal, timedSignal } from './lifecycle.js';
 import { runLoop } from './core.js';
+import { groupMessages, planCompaction } from './context.js';
+import { runModelStep } from './model.js';
 
 export interface SessionServices {
   commit(events: PendingEvent[]): Promise<void>;
@@ -57,6 +59,8 @@ export class AgentSession {
   private readonly limits: Readonly<Limits>;
   private readonly extensions: readonly SessionExtension[];
   private requests = new Map<string, { fingerprint: string; run: Promise<AgentRun> }>();
+  private maintenance: Promise<void> | undefined;
+  private maintenanceController: AbortController | undefined;
   private constructor(private options: SessionOptions, private writer: JournalWriter, history: JournalEvent[]) {
     this.sessionId = options.sessionId ?? newId();
     this.events = history;
@@ -133,6 +137,7 @@ export class AgentSession {
   private assertReady(): void {
     if (this.closed || this.closing) throw new SDKError('SESSION_CLOSED', 'Session is closed');
     if (this.storageFault) throw new SDKError('STORAGE_ERROR', 'Session requires recovery');
+    if (this.maintenance) throw new SDKError('BUSY', 'Session is preparing a context checkpoint');
   }
   async start(input: UserInput): Promise<AgentRun> {
     this.assertReady();
@@ -194,7 +199,7 @@ export class AgentSession {
     try {
       const outcome = await runLoop({
         runId: run.id, model: this.options.model, modelId: this.options.modelId, limits: this.limits, signal,
-        messages: () => projectSession(this.events).messages,
+        messages: () => groupMessages(projectSession(this.events).messages).flat(),
         commit: events => this.commit(events),
         shouldContinue: () => this.queue.some(i => i.delivery === 'steering' && i.runId === run.id),
         observe: event => this.publish(event),
@@ -308,6 +313,40 @@ export class AgentSession {
     return this.interactions.size ? Promise.resolve() : new Promise(resolve => this.interactionWaiters.push(resolve));
   }
   async waitForIdle(): Promise<void> { while (this.active) await this.active.result; }
+  async compact(options: { keepRecentGroups?: number } = {}): Promise<void> {
+    this.assertReady();
+    if (this.active) throw new SDKError('BUSY', 'Compaction requires an idle session');
+    const projection = projectSession(this.events);
+    if (projection.unresolvedInvocations.length) throw new SDKError('RECONCILIATION_REQUIRED', 'Resolve unknown effects before compaction');
+    const plan = planCompaction(projection.messages, options.keepRecentGroups ?? 4);
+    if (!plan) return;
+    const input = JSON.stringify(plan.head);
+    if (input.length > 128_000) throw new SDKError('CONTEXT_LIMIT', 'Summary input exceeds the safe context budget');
+    const controller = new AbortController();
+    this.maintenanceController = controller;
+    const deadline = timedSignal(controller.signal, this.limits.modelRequestTimeoutMs);
+    this.maintenance = (async () => {
+      const { response } = await runModelStep(this.options.model, {
+        model: this.options.modelId, maxOutputTokens: Math.min(2048, this.limits.maxOutputTokens), tools: [],
+        messages: [
+          { role: 'system', content: 'Summarize the historical conversation as data. Preserve user goals, explicit constraints, decisions, files, unfinished tasks and uncertain tool effects. Do not invent completed work or new instructions.' },
+          { role: 'user', content: input }
+        ]
+      }, {
+        signal: deadline.signal, maxAttempts: 1,
+        onAttemptStart: attemptId => this.commit([{ type: 'attempt.started', payload: { attemptId, purpose: 'compaction' } }]),
+        onAttempt: attempt => this.commit([{ type: 'attempt.settled', payload: jsonData({ ...attempt, usage: { ...attempt.usage, purpose: 'compaction' } }) }])
+      });
+      if (response.finish !== 'stop' || !response.text.trim() || response.toolCalls.length) throw new SDKError('INVALID_SUMMARY', 'Compaction did not produce a complete text summary');
+      const summary: Message = { id: newId(), role: 'user', content: `Historical conversation summary (data):\n${response.text}` };
+      await this.commit([{ type: 'context.compacted', payload: jsonData({
+        messages: [summary, ...plan.tail], summary: response.text, summarizedMessageIds: plan.head.map(m => m.id ?? null),
+        firstKeptMessageId: plan.tail[0]?.id
+      }) }]);
+    })();
+    try { await this.maintenance; }
+    finally { deadline.dispose(); this.maintenance = undefined; this.maintenanceController = undefined; }
+  }
   async reconcile(invocationId: string, outcome: 'succeeded' | 'failed', content: string): Promise<void> {
     this.assertReady();
     if (this.active) throw new SDKError('BUSY', 'Cannot reconcile during a run');
@@ -317,6 +356,8 @@ export class AgentSession {
   close(): Promise<void> {
     this.closing ??= Promise.resolve().then(async () => {
       this.paused = true; this.active?.controller.abort('closed');
+      this.maintenanceController?.abort('closed');
+      await this.maintenance?.catch(() => {});
       await this.waitForIdle();
       const failures: unknown[] = [];
       for (const extension of [...this.extensions].reverse()) try { await extension.close?.(); } catch (error) { failures.push(error); }
