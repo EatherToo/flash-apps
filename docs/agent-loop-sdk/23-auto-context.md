@@ -210,6 +210,7 @@ maxAuxiliaryCalls: number; // 默认 2，可为 0
 - 每次摘要 Attempt 仍消耗 maxTotalAttempts。
 - 摘要默认只有一次 Attempt，不通过网络重试放大预算。
 - usage.purpose="compaction"，纳入当前 RunResult 与 Session 账本。
+- 规范 ModelRequest 可携带 purpose=main/compaction/auxiliary，供估算、测试和宿主观测；Provider 不把这个 SDK 元数据作为未知 API 参数发送。
 - USD 预算包含摘要；摘要已耗尽或无法确认费用时，不再发主请求。
 - Run deadline 和取消信号覆盖估算、摘要与提交。
 
