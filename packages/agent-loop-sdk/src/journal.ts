@@ -88,6 +88,7 @@ export function projectSession(events: readonly JournalEvent[]): SessionProjecti
   const result: SessionProjection = { lastSequence: 0, contextRevision: 0, messages: [], usage: [], interruptedRuns: [], unresolvedInvocations: [] };
   const activeRuns = new Set<string>();
   const invocations = new Map<string, string>();
+  const usageByAttempt = new Map<string, UsageRecord>();
   for (const event of events) {
     if (event.sequence !== result.lastSequence + 1) throw new SDKError('CORRUPT_JOURNAL', 'Journal sequence is not contiguous');
     result.lastSequence = event.sequence;
@@ -98,7 +99,20 @@ export function projectSession(events: readonly JournalEvent[]): SessionProjecti
       if (payload.result) result.lastResult = structuredClone(payload.result) as unknown as RunResult;
     }
     if (event.type === 'message.committed') { result.messages.push(structuredClone(payload.message) as unknown as Message); result.contextRevision++; }
-    if (event.type === 'attempt.settled' && payload.usage) result.usage.push(structuredClone(payload.usage) as unknown as UsageRecord);
+    if (event.type === 'attempt.started' && typeof payload.attemptId === 'string' && !usageByAttempt.has(payload.attemptId)) {
+      usageByAttempt.set(payload.attemptId, {
+        attemptId: payload.attemptId,
+        purpose: payload.purpose === 'compaction' || payload.purpose === 'auxiliary' ? payload.purpose : 'main',
+        provider: typeof payload.provider === 'string' ? payload.provider : 'unknown',
+        model: typeof payload.model === 'string' ? payload.model : 'unknown',
+        completeness: 'unknown'
+      });
+    }
+    if (event.type === 'attempt.settled' && payload.usage) {
+      const usage = structuredClone(payload.usage) as unknown as UsageRecord;
+      if (typeof usage.attemptId !== 'string') throw new SDKError('CORRUPT_JOURNAL', 'Usage settlement is missing its attempt ID');
+      usageByAttempt.set(usage.attemptId, usage);
+    }
     if (event.type === 'tool.started') invocations.set(String(payload.invocationId), 'running');
     if (event.type === 'tool.settled') invocations.set(String(payload.invocationId), String(payload.outcome));
     if ((event.type === 'context.compacted' || event.type === 'context.repaired') && Array.isArray(payload.messages)) {
@@ -106,6 +120,7 @@ export function projectSession(events: readonly JournalEvent[]): SessionProjecti
     }
   }
   result.interruptedRuns = [...activeRuns];
+  result.usage = [...usageByAttempt.values()];
   result.unresolvedInvocations = [...invocations].filter(([, state]) => state === 'running' || state === 'unknown').map(([id]) => id);
   return result;
 }

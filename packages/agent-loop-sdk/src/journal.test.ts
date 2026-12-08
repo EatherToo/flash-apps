@@ -2,6 +2,22 @@ import { describe, expect, it } from 'vitest';
 import { createMemoryJournal, projectSession } from './journal.js';
 
 describe('journal commit and recovery', () => {
+  it('projects interrupted model attempts as unknown usage and replaces them on settlement', () => {
+    const started = {
+      sequence: 1, type: 'attempt.started', runId: 'r',
+      payload: { attemptId: 'a', purpose: 'compaction', provider: 'p', model: 'm' }
+    };
+    expect(projectSession([started]).usage).toEqual([
+      { attemptId: 'a', purpose: 'compaction', provider: 'p', model: 'm', completeness: 'unknown' }
+    ]);
+    const settled = {
+      sequence: 2, type: 'attempt.settled', runId: 'r',
+      payload: { usage: { attemptId: 'a', purpose: 'compaction', provider: 'p', model: 'm', inputTokens: 10, outputTokens: 2, completeness: 'complete' } }
+    };
+    const projection = projectSession([started, settled]);
+    expect(projection.usage).toHaveLength(1);
+    expect(projection.usage[0]).toMatchObject({ inputTokens: 10, completeness: 'complete' });
+  });
   it('enforces one writer, sequence, immutable data and command idempotency', async () => {
     const store = createMemoryJournal();
     const writer = await store.openWriter('s');
