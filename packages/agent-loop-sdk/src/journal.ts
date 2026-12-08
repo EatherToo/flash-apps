@@ -1,5 +1,6 @@
 import { assertJson, SDKError } from './contracts.js';
 import type { JsonValue, Message, RunResult, UsageRecord } from './contracts.js';
+import { MAX_STRUCTURED_PAYLOAD_BYTES } from './payload-limits.js';
 
 export interface PendingEvent { type: string; runId?: string | undefined; payload: JsonValue }
 export interface JournalEvent extends PendingEvent { sequence: number; timestamp?: number; sessionId?: string }
@@ -17,7 +18,7 @@ export interface JournalStore {
 }
 export function validateCommand(command: CommitCommand): string {
   if (!command.commandId || !Number.isSafeInteger(command.expectedSequence) || command.expectedSequence < 0) throw new SDKError('INVALID_COMMAND', 'Invalid commit command');
-  assertJson(command);
+  assertJson(command, MAX_STRUCTURED_PAYLOAD_BYTES);
   for (const event of command.events) if (!event.type) throw new SDKError('INVALID_EVENT', 'Missing event type');
   return JSON.stringify(command);
 }

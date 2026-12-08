@@ -1,11 +1,14 @@
 import { SDKError } from './contracts.js';
 import type { ModelAdapter, ModelEvent, ModelRequest, Message, JsonValue } from './contracts.js';
 import { parseSSE } from './model.js';
+import { contentParts, messageImages, messageText, normalizeMessageContent, validateImageMessages } from './images.js';
+import type { ImagePart, MessageContent } from './images.js';
 
 interface ProviderOptions {
   apiKey: () => string | Promise<string>;
   baseUrl?: string;
   fetch?: typeof globalThis.fetch;
+  supportsImages?: boolean;
 }
 async function requestStream(url: string, headers: Record<string, string>, body: unknown, signal: AbortSignal, fetcher: typeof fetch): Promise<Response> {
   let response: Response;
@@ -26,10 +29,18 @@ function finishReason(reason: string): 'stop' | 'tool_calls' | 'length' | 'conte
   if (['content_filter', 'refusal'].includes(reason)) return 'content_filter';
   throw new SDKError('UNKNOWN_FINISH', `Unsupported finish reason: ${reason}`);
 }
+function openAIImage(image: ImagePart): unknown {
+  return { type: 'image_url', image_url: {
+    url: image.source.type === 'url' ? image.source.url : `data:${image.source.mediaType};base64,${image.source.data}`,
+    ...(image.detail ? { detail: image.detail } : {})
+  } };
+}
+function openAIContent(content: MessageContent): unknown {
+  return typeof content === 'string' ? content : content.map(part => part.type === 'text' ? { type: 'text', text: part.text } : openAIImage(part));
+}
 function openAIMessage(message: Message): unknown {
-  if (message.role === 'tool') return { role: 'tool', content: message.content, tool_call_id: message.toolCallId };
   return {
-    role: message.role, content: message.content,
+    role: message.role, content: openAIContent(normalizeMessageContent(message.content, message.role)),
     ...(message.toolCalls?.length ? { tool_calls: message.toolCalls.map(c => ({
       id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments.status === 'valid' ? JSON.stringify(c.arguments.value) : '{}' }
     })) } : {}),
@@ -37,13 +48,37 @@ function openAIMessage(message: Message): unknown {
       ? { reasoning_content: message.native.reasoning_content } : {})
   };
 }
+function openAIMessages(messages: readonly Message[]): unknown[] {
+  const output: unknown[] = [];
+  let pendingImages: unknown[] = [];
+  const flushImages = () => {
+    if (pendingImages.length) output.push({ role: 'user', content: pendingImages });
+    pendingImages = [];
+  };
+  for (const message of messages) {
+    if (message.role !== 'tool') { flushImages(); output.push(openAIMessage(message)); continue; }
+    const content = normalizeMessageContent(message.content, 'tool');
+    const images = messageImages(content), text = messageText(content);
+    output.push({
+      role: 'tool', tool_call_id: message.toolCallId,
+      content: text || (images.length ? `Tool returned ${images.length} image(s); see the following image content.` : '')
+    });
+    if (images.length) {
+      pendingImages.push({ type: 'text', text: `Images returned by tool ${message.name ?? message.toolCallId ?? 'output'}:` }, ...images.map(openAIImage));
+    }
+  }
+  flushImages();
+  return output;
+}
 export function createOpenAIAdapter(options: ProviderOptions): ModelAdapter {
   return {
     id: 'openai',
+    supportsImages: options.supportsImages ?? true,
     async *stream(request, signal) {
+      validateImageMessages(request.messages, options.supportsImages);
       const key = await options.apiKey();
       const response = await requestStream(`${(options.baseUrl ?? 'https://api.openai.com/v1').replace(/\/$/, '')}/chat/completions`, { authorization: `Bearer ${key}` }, {
-        model: request.model, messages: request.messages.map(openAIMessage), max_tokens: request.maxOutputTokens,
+        model: request.model, messages: openAIMessages(request.messages), max_tokens: request.maxOutputTokens,
         ...(request.tools.length ? { tools: request.tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } })) } : {}),
         stream: true, stream_options: { include_usage: true }
       }, signal, options.fetch ?? globalThis.fetch);
@@ -80,15 +115,24 @@ export function createOpenAIAdapter(options: ProviderOptions): ModelAdapter {
     }
   };
 }
+function anthropicContent(content: MessageContent): unknown[] {
+  return contentParts(content).map(part => {
+    if (part.type === 'text') return { type: 'text', text: part.text };
+    return { type: 'image', source: part.source.type === 'url'
+      ? { type: 'url', url: part.source.url }
+      : { type: 'base64', media_type: part.source.mediaType, data: part.source.data } };
+  });
+}
 function anthropicMessages(request: ModelRequest): unknown[] {
   const result: Array<{ role: string; content: unknown[] }> = [];
   for (const message of request.messages.filter(m => m.role !== 'system')) {
     const role = message.role === 'tool' ? 'user' : message.role;
+    const normalized = normalizeMessageContent(message.content, message.role);
     const content: unknown[] = message.role === 'tool'
-      ? [{ type: 'tool_result', tool_use_id: message.toolCallId, content: message.content }]
+      ? [{ type: 'tool_result', tool_use_id: message.toolCallId, content: typeof normalized === 'string' ? normalized : anthropicContent(normalized) }]
       : [
           ...(message.native && typeof message.native === 'object' && !Array.isArray(message.native) && Array.isArray(message.native.thinking) ? message.native.thinking : []),
-          ...(message.content ? [{ type: 'text', text: message.content }] : []),
+          ...anthropicContent(normalized),
           ...(message.toolCalls ?? []).map(c => ({ type: 'tool_use', id: c.id, name: c.name, input: c.arguments.status === 'valid' ? c.arguments.value : {} }))
         ];
     const previous = result.at(-1);
@@ -100,13 +144,15 @@ function anthropicMessages(request: ModelRequest): unknown[] {
 export function createAnthropicAdapter(options: ProviderOptions): ModelAdapter {
   return {
     id: 'anthropic',
+    supportsImages: options.supportsImages ?? true,
     async *stream(request, signal): AsyncGenerator<ModelEvent> {
+      validateImageMessages(request.messages, options.supportsImages);
       const key = await options.apiKey();
       const response = await requestStream(`${(options.baseUrl ?? 'https://api.anthropic.com').replace(/\/$/, '')}/v1/messages`, {
         'x-api-key': key, 'anthropic-version': '2023-06-01'
       }, {
         model: request.model, max_tokens: request.maxOutputTokens, stream: true,
-        system: request.messages.filter(m => m.role === 'system').map(m => m.content).join('\n\n'),
+        system: request.messages.filter(m => m.role === 'system').map(m => messageText(normalizeMessageContent(m.content, 'system'))).join('\n\n'),
         messages: anthropicMessages(request),
         ...(request.tools.length ? { tools: request.tools.map(t => ({ name: t.name, description: t.description, input_schema: t.inputSchema })) } : {})
       }, signal, options.fetch ?? globalThis.fetch);

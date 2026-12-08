@@ -1,6 +1,7 @@
 import { assertJson, errorMessage, newId, SDKError } from './contracts.js';
 import type { ModelAdapter, ModelEvent, ModelRequest, ToolCall, UsageRecord, Observation, JsonValue } from './contracts.js';
 import { raceSignal, sleep } from './lifecycle.js';
+import { validateImageMessages } from './images.js';
 
 export interface ModelResponse {
   text: string; toolCalls: ToolCall[];
@@ -117,6 +118,7 @@ export interface ModelStepOptions {
   estimateCost?: ((usage: UsageRecord) => number | undefined) | undefined;
 }
 export async function runModelStep(model: ModelAdapter, request: ModelRequest, options: ModelStepOptions): Promise<{ response: ModelResponse; usage: UsageRecord[] }> {
+  validateImageMessages(request.messages, model.supportsImages);
   const usage: UsageRecord[] = [];
   const max = options.maxAttempts ?? 3;
   for (let n = 0; n < max; n++) {

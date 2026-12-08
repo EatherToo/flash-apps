@@ -10,3 +10,4 @@ export { createWorkspaceTools } from './workspace-tools.js';
 export type { Workspace, FileSnapshot, ChangeCommand, ChangeReceipt } from './workspace.js';
 export type { HostSessionOptions } from './host.js';
 export { groupMessages, planCompaction } from './context.js';
+export * from './images.js';

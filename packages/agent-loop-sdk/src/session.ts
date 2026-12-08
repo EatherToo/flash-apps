@@ -6,6 +6,7 @@ import { ObservationHub, raceSignal, timedSignal } from './lifecycle.js';
 import { runLoop } from './core.js';
 import { groupMessages, planCompaction } from './context.js';
 import { runModelStep } from './model.js';
+import { normalizeUserInput } from './images.js';
 
 export interface SessionServices {
   commit(events: PendingEvent[]): Promise<void>;
@@ -167,7 +168,7 @@ export class AgentSession {
   }
   async start(input: UserInput): Promise<AgentRun> {
     this.assertReady();
-    assertJson(input);
+    normalizeUserInput(input);
     if (!input.clientRequestId) return this.startInput(input);
     const id = input.clientRequestId;
     const fingerprint = JSON.stringify(input);
@@ -193,8 +194,7 @@ export class AgentSession {
   }
   private async startInput(input: UserInput, queuedId?: string): Promise<AgentRun> {
     this.assertReady();
-    assertJson(input);
-    if (typeof input.text !== 'string' || !input.text.trim()) throw new SDKError('INVALID_INPUT', 'Input is empty');
+    const normalized = normalizeUserInput(input);
     if (this.active) throw new SDKError('BUSY', 'Session already has an active run');
     if (projectSession(this.events).unresolvedInvocations.length) throw new SDKError('RECONCILIATION_REQUIRED', 'Unknown tool outcomes require reconciliation');
     const hub = new ObservationHub();
@@ -210,7 +210,7 @@ export class AgentSession {
       await this.commit([
         { type: 'run.started', runId: run.id, payload: jsonData({ limits: this.limits, clientRequestId: input.clientRequestId, inputFingerprint: input.clientRequestId ? JSON.stringify(input) : undefined }) },
         ...(queuedId ? [{ type: 'input.claimed', runId: run.id, payload: { id: queuedId } }] : []),
-        { type: 'message.committed', runId: run.id, payload: jsonData({ message: { id: newId(), role: 'user', content: input.text } }) }
+        { type: 'message.committed', runId: run.id, payload: jsonData({ message: { id: newId(), role: 'user', content: normalized.content } }) }
       ]);
     } catch (error) { this.active = undefined; hub.close(); throw error; }
     void this.execute(run);
@@ -235,7 +235,7 @@ export class AgentSession {
         if (steering) {
           await this.commit([
             { type: 'input.claimed', runId: run.id, payload: { id: steering.id } },
-            { type: 'message.committed', runId: run.id, payload: { message: { id: newId(), role: 'user', content: steering.input.text } } }
+            { type: 'message.committed', runId: run.id, payload: jsonData({ message: { id: newId(), role: 'user', content: normalizeUserInput(steering.input).content } }) }
           ]);
           this.queue = this.queue.filter(i => i !== steering);
         }
@@ -296,7 +296,7 @@ export class AgentSession {
     return id;
   }
   private async addInput(input: UserInput, delivery: QueuedInput['delivery'], runId?: string): Promise<string> {
-    assertJson(input);
+    normalizeUserInput(input);
     const id = newId();
     await this.commit([{ type: 'input.enqueued', runId, payload: jsonData({ id, input, delivery }) }]);
     this.queue.push({ id, input: structuredClone(input), delivery, ...(runId ? { runId } : {}) });

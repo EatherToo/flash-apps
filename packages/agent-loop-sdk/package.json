@@ -15,7 +15,8 @@
     "./testing": { "types": "./dist/testing.d.ts", "import": "./dist/testing.js" },
     "./providers": { "types": "./dist/providers.d.ts", "import": "./dist/providers.js" },
     "./providers/openai": { "types": "./dist/providers.d.ts", "import": "./dist/providers.js" },
-    "./providers/anthropic": { "types": "./dist/providers.d.ts", "import": "./dist/providers.js" }
+    "./providers/anthropic": { "types": "./dist/providers.d.ts", "import": "./dist/providers.js" },
+    "./images": { "types": "./dist/images.d.ts", "import": "./dist/images.js" }
   },
   "scripts": { "typecheck": "tsc -p tsconfig.json", "build": "tsup" },
   "dependencies": {

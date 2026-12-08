@@ -1,4 +1,6 @@
 import { Ajv } from 'ajv';
+import type { ImagePart, MessageContent, MessagePart } from './images.js';
+import { MAX_STRUCTURED_PAYLOAD_BYTES } from './payload-limits.js';
 
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 export type JsonSchema = Record<string, unknown>;
@@ -39,7 +41,7 @@ export function assertJson(value: unknown, maxBytes = 1_048_576): asserts value 
 /** Internal data projection: optional fields are omitted, then strictly validated. */
 export function jsonData(value: unknown): JsonValue {
   const result: unknown = JSON.parse(JSON.stringify(value));
-  assertJson(result, 10 * 1024 * 1024);
+  assertJson(result, MAX_STRUCTURED_PAYLOAD_BYTES);
   return result;
 }
 
@@ -131,7 +133,7 @@ export interface ToolCall {
 export interface Message {
   id?: string | undefined;
   role: 'system' | 'user' | 'assistant' | 'tool';
-  content: string;
+  content: MessageContent;
   toolCalls?: ToolCall[] | undefined;
   toolCallId?: string | undefined;
   name?: string | undefined;
@@ -149,7 +151,12 @@ export type ModelEvent =
   | { type: 'native'; value: JsonValue }
   | { type: 'finish'; reason: 'stop' | 'tool_calls' | 'length' | 'content_filter' }
   | { type: 'error'; error: Error };
-export interface ModelAdapter { id: string; stream(request: ModelRequest, signal: AbortSignal): AsyncIterable<ModelEvent> }
+export interface ModelAdapter {
+  id: string;
+  /** Explicit false rejects vision inputs locally. Unspecified custom adapters receive the original parts. */
+  supportsImages?: boolean | undefined;
+  stream(request: ModelRequest, signal: AbortSignal): AsyncIterable<ModelEvent>;
+}
 export interface ToolResult {
   outcome: Outcome;
   content: string;
@@ -170,7 +177,11 @@ export interface AgentTool<Input = JsonValue> extends ToolDeclaration {
   assertBinding?: (() => Promise<void>) | undefined;
   execute(input: Input, context: ToolContext): Promise<ToolResult>;
 }
-export interface UserInput { text: string; clientRequestId?: string | undefined }
+export type UserInput = (
+  | { text: string; images?: readonly ImagePart[]; content?: never }
+  | { images: readonly ImagePart[]; text?: string; content?: never }
+  | { content: readonly MessagePart[]; text?: never; images?: never }
+) & { clientRequestId?: string | undefined };
 export interface RunResult {
   runId: string;
   status: 'completed' | 'stopped' | 'cancelled' | 'failed' | 'interrupted';

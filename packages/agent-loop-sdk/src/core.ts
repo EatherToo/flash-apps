@@ -119,3 +119,4 @@ export * from './contracts.js';
 export { ResponseAccumulator, parseSSE, runModelStep } from './model.js';
 export { executeTools, defineTool } from './tools.js';
 export { RunScope } from './lifecycle.js';
+export * from './images.js';

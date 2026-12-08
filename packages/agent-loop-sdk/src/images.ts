@@ -1,4 +1,5 @@
 import { assertJson, SDKError } from './contracts.js';
+import { MAX_MESSAGE_BYTES, MAX_STRUCTURED_PAYLOAD_BYTES } from './payload-limits.js';
 
 export type ImageMediaType = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp';
 export interface ImageOptions { detail?: 'auto' | 'low' | 'high'; alt?: string }
@@ -19,9 +20,9 @@ export const IMAGE_LIMITS = Object.freeze({
   maxImagesPerRequest: 20,
   maxPartsPerMessage: 128,
   maxTextBytes: 1_048_576,
-  maxMessageBytes: 12 * 1024 * 1024,
-  maxRequestBytes: 32 * 1024 * 1024,
-  maxJournalCommandBytes: 32 * 1024 * 1024
+  maxMessageBytes: MAX_MESSAGE_BYTES,
+  maxRequestBytes: MAX_STRUCTURED_PAYLOAD_BYTES,
+  maxJournalCommandBytes: MAX_STRUCTURED_PAYLOAD_BYTES
 });
 const supported = new Set<ImageMediaType>(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const imageError = (message: string) => new SDKError('INVALID_IMAGE', message);
