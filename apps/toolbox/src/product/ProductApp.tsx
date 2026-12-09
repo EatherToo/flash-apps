@@ -8,7 +8,9 @@ import { Shell } from "./Shell";
 import { LibraryPage } from "./LibraryPage";
 import "./product.css";
 import { initializeOfflineController } from "./platform/offline-controller";
+import { initializeInstallController } from "./platform/install-controller";
 initializeOfflineController();
+initializeInstallController();
 function ErrorPage() {
   const error = useRouteError();
   return (

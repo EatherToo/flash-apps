@@ -45,7 +45,7 @@ const facades = new Set([
   ...[
     "app-data", "artifact", "artifact-integrity", "attachments", "binary-storage",
     "broker", "diagnostics", "file-capabilities", "input-submission", "input-writer",
-    "libraries", "model-errors", "offline-readiness", "platform-update", "preview",
+    "libraries", "model-errors", "offline-readiness", "install-surface", "platform-update", "preview",
     "publishing", "recovery", "workspace-backup", "index",
   ].map(name => `packages/toolbox-core/src/${name}.ts`),
   "packages/toolbox-contracts/src/index.ts",

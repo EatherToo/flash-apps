@@ -17,6 +17,7 @@ import { database } from "./services";
 import { useProductUI } from "./ui-state";
 import { runDeletionJobs, garbageCollectBlobs } from "@flash/toolbox-core";
 import { OfflineStatus } from "./OfflineStatus";
+import { InstallOffer } from "./platform/InstallOffer";
 const Settings = lazy(() =>
   import("./Settings").then((module) => ({ default: module.Settings })),
 );
@@ -138,6 +139,7 @@ export function Shell() {
           ) : null}
           <div className="editor-actions" ref={setToolbarMount} />
         </header>
+        <InstallOffer placement="banner" />
         <OfflineStatus />
         <Outlet context={{ toolbarMount } satisfies ShellContext} />
       </div>

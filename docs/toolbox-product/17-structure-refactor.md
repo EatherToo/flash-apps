@@ -22,6 +22,7 @@
 | 设置页混合模型与本地数据 | `settings/Settings` 与 `LocalDataSettings` |
 | `services.ts` 全局装配和类型相互引用 | `infrastructure/` 中立 DTO、客户端、实例及显式数据库生命周期 |
 | 离线组件在 import 时注册全局生命周期 | `platform/offline-controller` 与产品入口显式初始化 |
+| 安装入口判断 | `platform/install-surface` 决定已安装、浏览器提示、iOS 手动添加或保持安静；页面控制器由产品入口初始化 |
 | 原型与生产文件混放 | `prototype/` 独立源码与状态，开发路由不变 |
 | 产品样式与基础 tokens 混放 | 有序 CSS 入口与分组，保留选择器和原有级联 |
 | 浏览器配置/模型操作重复 | `tests/support/` 公共服务器配置、来源与确定性 Provider 操作 |

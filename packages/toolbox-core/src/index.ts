@@ -74,6 +74,8 @@ export { createInputWriter } from "./input-writer";
 export { recordDiagnostic, exportDiagnostics } from "./diagnostics";
 export { resolveDraftPreview } from "./preview";
 export { createPlatformUpdateGate, flushInputWriters } from "./platform-update";
+export { resolveInstallSurface } from "./install-surface";
+export type { InstallSurface } from "./install-surface";
 export { hasReadableOfflineResources } from "./offline-readiness";
 export { modelErrorText, runFailureText } from "./model-errors";
 export {

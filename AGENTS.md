@@ -43,12 +43,12 @@
 - Core `archives/`：项目包/工作区包格式、读取、校验、导出和导入。原子可见性留在导入用例的同一事务。
 - Core `inputs/`：附件、草稿输入保存、幂等提交身份、按顺序刷新的输入 writer。
 - Core `maintenance/`：永久删除、会话清理、检查点裁剪与 Blob 可达性。新增 Blob 根引用必须登记到引用收集器和同一事务的表清单。
-- Core `platform/`：更新门、离线读回检查与脱敏诊断。
+- Core `platform/`：更新门、离线读回检查、安装入口判断与脱敏诊断。
 - UI `editor/`：页面组合、数据查询、历史读取，以及拥有租约/Worker/观察流/清理的会话 hook。
 - UI `chat/`：消息适配和渲染、Composer、模型菜单、附件和输入持久化、执行卡片。
 - UI `settings/`：服务配置和本地数据管理；`runtime/` 为运行视图和文件确认交互。
 - UI `infrastructure/`：页面数据库/凭据实例、数据库生命周期、Worker 客户端、中立 DTO、浏览器偏好与辅助函数。
-- UI `platform/`：页面 SW 更新状态控制器。应用入口显式初始化生命周期；组件导入不负责启动全局服务。
+- UI `platform/`：页面 SW 更新与安装提示控制器。应用入口显式初始化生命周期；组件导入不负责启动全局服务。
 - `apps/runtime/build/`：运行壳 HTML、CSP Hash 和响应头构建；Vite 配置只装配插件。
 
 根目录的 `storage.ts`、`providers.ts`、`agent.ts` 等旧 Core 路径，以及页面的 `services.ts`、`Chat.tsx` 等为兼容 re-export。**不要把实现加回兼容入口，不要靠覆盖 `session.start/close/...` 注入产品行为。** 类型放在中立契约中，Worker 不从页面服务模块导入类型或单例。

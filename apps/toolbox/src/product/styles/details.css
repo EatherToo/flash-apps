@@ -270,6 +270,20 @@
   border: 0;
   background: none;
 }
+.install-offer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  background: var(--accent-surface);
+  color: var(--text);
+}
+.install-offer .button {
+  margin-left: auto;
+}
 .offline-status {
   display: flex;
   gap: 12px;

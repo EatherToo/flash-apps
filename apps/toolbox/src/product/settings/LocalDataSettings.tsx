@@ -15,6 +15,7 @@ import {
 } from "../infrastructure/browser-utils";
 import { useProductUI } from "../ui-state";
 import { WorkspaceBackup } from "../WorkspaceBackup";
+import { InstallOffer } from "../platform/InstallOffer";
 
 export function LocalDataSettings({
   providers,
@@ -85,6 +86,7 @@ export function LocalDataSettings({
       >
         准备运行壳离线缓存
       </a>
+      <InstallOffer placement="settings" />
       <h3>本地数据</h3>
       <p>应用仅保存在此浏览器中。导入的应用不会自动运行或发布。</p>
       {storageEstimate && (
