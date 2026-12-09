@@ -4,7 +4,8 @@ export type { AgentRun, SessionOptions, SessionExtension, SessionServices } from
 export { createMemoryJournal, projectSession } from './journal.js';
 export type { JournalStore, JournalWriter, JournalEvent, PendingEvent, CommitCommand, CommitReceipt } from './journal.js';
 export { defineTool, executeTools } from './tools.js';
-export { createOpenAIAdapter, createAnthropicAdapter } from './providers.js';
+export { createOpenAIAdapter, createAnthropicAdapter,createOpenAIResponsesAdapter } from './providers.js';
+export type { SessionPort } from './session/session-port.js';
 export { ObservationHub, RunScope } from './lifecycle.js';
 export { createWorkspaceTools } from './workspace-tools.js';
 export type { Workspace, FileSnapshot, ChangeCommand, ChangeReceipt } from './workspace.js';

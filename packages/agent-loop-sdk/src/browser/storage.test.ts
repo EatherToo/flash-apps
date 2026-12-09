@@ -1,8 +1,25 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { createIndexedDBJournal, createMemoryOwnership, createIndexedDBWorkspace, createIndexedDBSkillSource } from './storage.js';
+import * as browserStorage from './storage.js';
 
 describe('browser persistence', () => {
+  it('deletes one closed journal with ownership checks and leaves other sessions intact',async()=>{
+    const databaseName=crypto.randomUUID(),ownership=createMemoryOwnership();
+    const store=await createIndexedDBJournal({databaseName,ownership});
+    const writer=await store.openWriter('remove');
+    await writer.commit({commandId:'c',expectedSequence:0,events:[{type:'session.created',payload:{}}]});
+    const other=await store.openWriter('keep');
+    await other.commit({commandId:'c',expectedSequence:0,events:[{type:'session.created',payload:{}}]});await other.close();
+    try{
+      await expect(browserStorage.deleteIndexedDBSession({databaseName,sessionId:'remove',ownership})).rejects.toThrow();
+      await writer.close();
+      await browserStorage.deleteIndexedDBSession({databaseName,sessionId:'remove',ownership});
+      await browserStorage.deleteIndexedDBSession({databaseName,sessionId:'remove',ownership});
+      expect(await store.read('remove')).toEqual([]);
+      expect(await store.read('keep')).toHaveLength(1);
+    }finally{await writer.close();await store.dispose();}
+  });
   it('commits atomically and fences a second writer across store instances', async () => {
     const databaseName = crypto.randomUUID();
     const ownership = createMemoryOwnership();

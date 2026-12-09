@@ -1,0 +1,36 @@
+{
+  "name": "@flash/toolbox-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./storage": "./src/storage.ts",
+    "./artifact": "./src/artifact.ts",
+    "./runtime": "./src/runtime.ts",
+    "./backup": "./src/backup.ts",
+    "./workspace-backup": "./src/workspace-backup.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@flash/agent-loop": "workspace:*",
+    "@flash/toolbox-contracts": "workspace:*",
+    "@zip.js/zip.js": "2.25.1",
+    "acorn": "^8.15.0",
+    "css-tree": "3.2.1",
+    "dexie": "4.4.7",
+    "diff": "8.0.2",
+    "esbuild-wasm": "0.28.2",
+    "file-type": "22.3.0",
+    "papaparse": "5.7.1",
+    "parse5": "8.1.1"
+  },
+  "devDependencies": {
+    "@types/css-tree": "^2.3.11",
+    "@types/papaparse": "^5.3.16"
+  }
+}

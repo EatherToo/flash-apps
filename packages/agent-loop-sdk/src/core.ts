@@ -73,15 +73,34 @@ async function runLoopInternal(ctx: LoopDependencies, usage: UsageRecord[]): Pro
       auxiliaryCalls++;
     }
     const deadline = timedSignal(ctx.signal, ctx.limits.modelRequestTimeoutMs);
+    const publicSummaries=new Map<string,Map<string,string>>();
     try {
       return await runModelStep(ctx.model, request, {
         signal: deadline.signal,
         maxAttempts: Math.min(ctx.limits.maxAttemptsPerStep, ctx.limits.maxTotalAttempts - attempts, pricedBudget || auxiliary ? 1 : Infinity),
         estimateCost: ctx.estimateCost,
         onAttemptStart: async attemptId => { attempts++; await commit([{ type: 'attempt.started', payload: { attemptId, step, purpose: request.purpose ?? 'main', provider: ctx.model.id, model: ctx.modelId } }]); },
-        onAttempt: async attempt => { usage.push(attempt.usage); await commit([{ type: 'attempt.settled', payload: jsonData(attempt) }]); },
-        onObservation: event => ctx.observe?.({ ...event, runId: ctx.runId, purpose: request.purpose ?? 'main' })
+        onAttempt: async attempt => {
+          usage.push(attempt.usage);
+          const summaries=[...(publicSummaries.get(attempt.attemptId) ?? [])].map(([id,text])=>({
+            type:'reasoning.summary',payload:jsonData({id,attemptId:attempt.attemptId,text,purpose:request.purpose ?? 'main',complete:attempt.status==='succeeded'}),
+          }));
+          await commit([...summaries,{ type: 'attempt.settled', payload: jsonData(attempt) }]);
+        },
+        onObservation: event => {
+          const delta=event.event as unknown as {type?:string;id?:string;delta?:string}|undefined;
+          if(delta?.type==='reasoning.summary' && typeof delta.id==='string' && typeof delta.delta==='string' && typeof event.attemptId==='string'){
+            const summaries=publicSummaries.get(event.attemptId) ?? new Map<string,string>();
+            summaries.set(delta.id,((summaries.get(delta.id) ?? '')+delta.delta).slice(0,64000));publicSummaries.set(event.attemptId,summaries);
+          }
+          ctx.observe?.({ ...event, runId: ctx.runId, purpose: request.purpose ?? 'main' });
+        }
       });
+    } catch(error) {
+      if(!storageFailure && deadline.signal.aborted && !ctx.signal.aborted){
+        throw new SDKError("MODEL_REQUEST_TIMEOUT",`Model request exceeded ${ctx.limits.modelRequestTimeoutMs}ms`);
+      }
+      throw error;
     } finally { deadline.dispose(); }
   };
   const policy = resolveContextPolicy(ctx.context, ctx.model.contextWindowTokens, ctx.limits);

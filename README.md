@@ -2,6 +2,8 @@
 
 pnpm monorepo 中的浏览器 / Node.js Agent Loop SDK，包含独立 Loop、持久 Session、图片消息、自动 token 压力压缩、Skills 和 MCP Client。
 
+仓库结构及后续 Agent 开发规则见 [AGENTS.md](AGENTS.md)，本轮职责拆分与等价验证见[结构重构记录](docs/toolbox-product/17-structure-refactor.md)。`pnpm check` 会先执行架构边界检查。
+
 ## 开发
 
 需要 Node.js 24 和 pnpm 10。
@@ -51,7 +53,7 @@ pnpm --filter @flash/browser-example dev
 | `@flash/agent-loop/skills` | SKILL.md、渐进加载、固定内容快照、资源与脚本接口 |
 | `@flash/agent-loop/mcp` | 官方 MCP v2 HTTP Client、工具/资源/提示词适配 |
 | `@flash/agent-loop/node/mcp` | stdio MCP 连接与进程清理 |
-| `@flash/agent-loop/providers` | OpenAI-compatible / Anthropic-compatible Adapter |
+| `@flash/agent-loop/providers` | OpenAI Responses / Chat Completions / Anthropic Adapter |
 | `@flash/agent-loop/images` | 跨平台图片源、图文内容与大小/MIME 校验 |
 | `@flash/agent-loop/testing` | ScriptedModel、响应夹具、内存测试工厂 |
 
@@ -87,6 +89,8 @@ const model = createOpenAIAdapter({
   baseUrl: 'https://your-provider.example/v1'
 });
 ```
+
+产品默认使用 Responses API，可从同一入口导入 `createOpenAIResponsesAdapter({apiKey:()=>key, baseUrl})`。它发送 `/responses`、`store:false` 和 `max_output_tokens`，支持图文、函数调用/结果、流式事件、用量及加密 reasoning 回放；原 `createOpenAIAdapter` 继续显式表示 Chat Completions，不改变已有 SDK 调用方协议。
 
 Node 可从宿主环境取 Key；浏览器需要允许 CORS 的服务或模型代理。Key 不应进入项目文件、模型工具参数或 Journal。
 

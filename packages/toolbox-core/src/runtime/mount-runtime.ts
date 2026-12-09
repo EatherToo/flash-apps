@@ -1,0 +1,191 @@
+import { invariant, sha256, ProductError } from "@flash/toolbox-contracts";
+import type { Artifact } from "@flash/toolbox-contracts";
+import { ToolboxDatabase } from "../database";
+import { CapabilityBroker } from "../broker";
+import { recordRuntimeLoaded } from "../publishing";
+import { FileCapabilitySession } from "../file-capabilities";
+import type { RuntimeMountOptions } from "./types";
+import { ComputationSession } from "./computation-session";
+export async function mountRuntime(
+  db: ToolboxDatabase,
+  options: RuntimeMountOptions,
+): Promise<{
+  instanceId: string;
+  dispose(): void;
+  cancelComputations(): void;
+  loaded: Promise<void>;
+}> {
+  const instanceId = crypto.randomUUID(),
+    nonce = crypto.randomUUID();
+  const url = new URL(options.runtimeUrl);
+  invariant(
+    url.origin !== location.origin,
+    "RUNTIME_ORIGIN",
+    "应用运行器必须位于独立 origin。",
+  );
+  invariant(
+    url.protocol === "https:" ||
+      (url.protocol === "http:" &&
+        ["127.0.0.1", "localhost"].includes(url.hostname)),
+    "RUNTIME_ORIGIN",
+    "不允许的运行域。",
+  );
+  url.hash = new URLSearchParams({ nonce }).toString();
+  const resources = await Promise.all(
+    options.artifact.resources.map(async (resource) => {
+      const blob = await db.blobs.get(resource.blobId);
+      invariant(blob, "BLOB_MISSING", `资源缺失：${resource.path}`);
+      const bytes = new Uint8Array(await blob.data.arrayBuffer());
+      invariant(
+        (await sha256(bytes)) === resource.blobId,
+        "BLOB_CORRUPT",
+        "应用资源校验失败。",
+      );
+      return { path: resource.path, mime: resource.mime, bytes };
+    }),
+  );
+  const frame = document.createElement("iframe");
+  frame.setAttribute("sandbox", "allow-scripts");
+  frame.setAttribute("referrerpolicy", "no-referrer");
+  frame.setAttribute("title", options.artifact.manifest.name);
+  frame.style.cssText =
+    "display:block;width:100%;height:100%;min-height:400px;border:0;background:white";
+  const channel = new MessageChannel();
+  const files = new FileCapabilitySession({
+    pick:
+      options.pickFiles ??
+      (async () => {
+        throw new ProductError(
+          "FILE_INTERACTION_REQUIRED",
+          "此宿主没有提供文件选择入口。",
+        );
+      }),
+    download:
+      options.downloadFile ??
+      (async () => {
+        throw new ProductError(
+          "FILE_INTERACTION_REQUIRED",
+          "此宿主没有提供下载入口。",
+        );
+      }),
+  });
+  const computations = new ComputationSession(options, instanceId, url);
+  const broker = new CapabilityBroker(db, {
+    instanceId,
+    projectId: options.artifact.projectId,
+    namespace: options.dataNamespace,
+    capabilities: options.artifact.manifest.capabilities,
+    ...(options.readonly ? { readonly: true } : {}),
+    handlers: {
+      "files.pick": (method, payload, signal) =>
+        files.handlePick(method, payload, signal),
+      "files.download": (method, payload, signal) =>
+        files.handleDownload(method, payload, signal),
+      "compute.run": (method, payload, signal) =>
+        computations.handle(method, payload, signal),
+    },
+  });
+  let disposed = false,
+    settled = false;
+  let resolve!: () => void, reject!: (error: Error) => void;
+  const loaded = new Promise<void>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  // Prevent an unhandled rejection if a caller closes before attaching a listener.
+  void loaded.catch(() => {});
+  const timer = setTimeout(() => fail("应用启动超时。"), 10000);
+  function fail(message: string) {
+    options.onEvent?.({ type: "error", instanceId, message });
+    if (!settled) {
+      settled = true;
+      clearTimeout(timer);
+      reject(new Error(message));
+    }
+    void db.runtimeChecks.delete(options.artifact.id);
+  }
+  channel.port1.onmessage = (event) => {
+    if (disposed) return;
+    const data = event.data;
+    if (data?.type && data.instanceId === instanceId) {
+      if (data.type === "runtime.ready" && data.payload?.nonce === nonce) {
+        options.onEvent?.({ type: "ready", instanceId });
+        channel.port1.postMessage({
+          type: "runtime.mount",
+          payload: {
+            html: options.artifact.html,
+            css: options.artifact.css,
+            javascript: options.artifact.javascript,
+            resources,
+          },
+        });
+      } else if (data.type === "runtime.loaded") {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          void recordRuntimeLoaded(db, options.artifact.id, instanceId).then(
+            () => {
+              if (!disposed) {
+                options.onEvent?.({ type: "loaded", instanceId });
+                resolve();
+              }
+            },
+            (error) => {
+              fail(String(error));
+              reject(error instanceof Error ? error : new Error(String(error)));
+            },
+          );
+        }
+      } else if (data.type === "runtime.error")
+        fail(String(data.payload?.message ?? "应用发生异常。").slice(0, 4000));
+      else if (data.type === "runtime.log")
+        options.onEvent?.({
+          type: "log",
+          instanceId,
+          message: String(data.payload?.message ?? "").slice(0, 2000),
+        });
+      return;
+    }
+    void broker.handle(data).then((reply) => {
+      if (!disposed) channel.port1.postMessage(reply);
+    });
+  };
+  channel.port1.start();
+  frame.addEventListener(
+    "load",
+    () => {
+      if (!disposed)
+        frame.contentWindow?.postMessage(
+          { type: "flash.runtime.init", nonce, instanceId },
+          "*",
+          [channel.port2],
+        );
+    },
+    { once: true },
+  );
+  frame.src = url.href;
+  options.container.append(frame);
+  return {
+    instanceId,
+    loaded,
+    cancelComputations() {
+      computations.cancel();
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      clearTimeout(timer);
+      broker.dispose();
+      files.dispose();
+      computations.clear();
+      channel.port1.postMessage({ type: "runtime.dispose" });
+      channel.port1.close();
+      channel.port2.close();
+      frame.remove();
+      if (!settled) {
+        settled = true;
+        reject(new Error("运行实例已关闭。"));
+      }
+    },
+  };
+}

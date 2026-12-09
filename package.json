@@ -5,16 +5,22 @@
   "packageManager": "pnpm@10.26.0",
   "engines": { "node": ">=24.0.0" },
   "scripts": {
+    "dev:provider-proxy": "node scripts/provider-proxy.mjs",
+    "probe:cache-storage": "node scripts/cache-storage-probe.mjs",
+    "check:webkit": "pnpm build && pnpm --filter @flash/toolbox test:webkit && pnpm --filter @flash/toolbox test:webkit:private && pnpm --filter @flash/toolbox test:webkit:offline",
+    "dev:toolbox": "pnpm --parallel --filter @flash/toolbox --filter @flash/app-runtime dev",
+    "test:toolbox": "pnpm --filter @flash/agent-loop build && pnpm exec vitest run packages/toolbox-contracts packages/toolbox-core && pnpm --filter @flash/toolbox test:ui && pnpm --filter @flash/toolbox test:offline && pnpm --filter @flash/toolbox test:upgrade",
     "test": "pnpm --filter @flash/agent-loop build && pnpm test:unit",
     "test:unit": "vitest run",
+    "check:architecture": "node scripts/check-architecture.mjs",
     "test:watch": "vitest",
     "typecheck": "pnpm -r --if-present typecheck",
     "build": "pnpm -r --if-present build",
     "test:browser": "playwright test",
-    "check": "pnpm build && pnpm typecheck && pnpm test:unit && pnpm test:browser"
+    "check": "pnpm check:architecture && pnpm build && pnpm typecheck && pnpm test:unit && pnpm test:browser && pnpm --filter @flash/toolbox test:ui && pnpm --filter @flash/toolbox exec playwright test -c playwright.offline.config.ts && pnpm --filter @flash/toolbox test:upgrade"
   },
   "devDependencies": {
-    "@playwright/test": "^1.60.0",
+    "@playwright/test": "1.61.1",
     "@types/node": "^24.0.0",
     "fake-indexeddb": "^6.0.0",
     "esbuild": "^0.27.7",

@@ -60,8 +60,7 @@ export class AgentHost {
       if (skills) for (const id of options.skills?.initialSkills ?? []) await skills.load(id);
       if (this.closing) throw new SDKError('HOST_CLOSED', 'Host closed during session initialization');
       this.sessions.add(session);
-      const close = session.close.bind(session);
-      session.close = async () => { try { await close(); } finally { this.sessions.delete(session); } };
+      session.onClosed(() => { this.sessions.delete(session); });
       return session;
     } catch (error) { await session.close(); throw error; }
   }

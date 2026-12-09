@@ -1,0 +1,12 @@
+{
+  "name": "@flash/app-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": { "@flash/agent-loop": "workspace:*" },
+  "devDependencies": {"vite-plugin-pwa":"2.0.0","workbox-window":"7.4.1"},
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5174 --strictPort",
+    "build": "vite build"
+  }
+}

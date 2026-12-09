@@ -1,0 +1,92 @@
+import type { AppManifest, LibraryLock } from "./manifest";
+
+export interface Project {
+  id: string;
+  name: string;
+  description: string;
+  icon: { name: string; colorToken: string };
+  createdAt: number;
+  updatedAt: number;
+  lastOpenedAt?: number;
+  draftId: string;
+  currentReleaseId?: string;
+  nextReleaseNumber: number;
+  metadataRevision: number;
+  deletedAt?: number;
+}
+export interface Draft {
+  id: string;
+  projectId: string;
+  revision: string;
+  contentHash: string;
+  dependencyLock: LibraryLock[];
+  basedOnReleaseId?: string;
+  sessionId?: string;
+  contextEpoch: number;
+  activeRunId?: string;
+  generationWriterEpoch?: number;
+  generationState: "idle" | "running" | "interrupted" | "needs_recovery";
+  lastCheckpointId?: string;
+  updatedAt: number;
+}
+export interface StoredBlob {
+  id: string;
+  bytes: number;
+  mime: string;
+  data: Blob;
+  createdAt: number;
+  touchedAt?: number;
+}
+export interface DraftFile {
+  draftId: string;
+  path: string;
+  blobId: string;
+}
+export interface Checkpoint {
+  id: string;
+  projectId: string;
+  files: Array<{ path: string; blobId: string }>;
+  contentHash: string;
+  dependencyLock: LibraryLock[];
+  createdAt: number;
+  reason: "before_run" | "before_restore" | "published" | "manual";
+}
+export interface ValidationReport {
+  id: string;
+  projectId: string;
+  sourceHash: string;
+  buildProfile: string;
+  policyVersion: number;
+  passed: boolean;
+  diagnostics: string[];
+  createdAt: number;
+}
+export interface Artifact {
+  id: string;
+  projectId: string;
+  contentHash: string;
+  sourceHash: string;
+  manifest: AppManifest;
+  buildProfile: string;
+  dependencyLock: LibraryLock[];
+  runtimeProtocolVersion: 1;
+  // Prepared by the trusted compiler; no source code executes during preparation.
+  html: string;
+  css: string;
+  javascript: string;
+  computeModules?: Record<string, string> | undefined;
+  resources: Array<{ path: string; blobId: string; mime: string }>;
+  validationReportId: string;
+  createdAt: number;
+}
+export interface Release {
+  id: string;
+  projectId: string;
+  number: number;
+  artifactId: string;
+  sourceCheckpointId: string;
+  contentHash: string;
+  summary: string;
+  createdAt: number;
+  operationId: string;
+}

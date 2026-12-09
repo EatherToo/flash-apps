@@ -1,5 +1,5 @@
 import { Ajv } from 'ajv';
-import type { ImagePart, MessageContent, MessagePart } from './images.js';
+import type { ImagePart, MessageContent, MessagePart } from './content-types.js';
 import { MAX_STRUCTURED_PAYLOAD_BYTES } from './payload-limits.js';
 
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
@@ -146,6 +146,7 @@ export interface ModelRequest {
 }
 export interface ToolDeclaration { name: string; description: string; inputSchema: JsonSchema }
 export type ModelEvent =
+  | {type:'reasoning.summary';id:string;delta:string}
   | { type: 'text'; delta: string }
   | { type: 'tool.start'; id: string; name: string }
   | { type: 'tool.delta'; id: string; delta: string }

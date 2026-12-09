@@ -9,6 +9,8 @@ import { runModelStep } from './model.js';
 import { messageText, normalizeUserInput } from './images.js';
 import { ContextMeter, resolveContextPolicy } from './context-pressure.js';
 import type { AutoContextOptions } from './context-pressure.js';
+import { restoreInputQueue, sessionRecoveryEvents } from './session/recovery.js';
+import type { QueuedInput } from './session/recovery.js';
 
 export interface SessionServices {
   commit(events: PendingEvent[]): Promise<void>;
@@ -45,7 +47,6 @@ interface ActiveRun extends AgentRun {
   resolve(result: RunResult): void;
 }
 interface Interaction { id: string; kind: string; payload: JsonValue; sensitive: boolean; resolve(answer: JsonValue): void }
-interface QueuedInput { id: string; input: UserInput; delivery: 'queued' | 'steering'; runId?: string }
 
 export class AgentSession {
   readonly sessionId: string;
@@ -55,6 +56,8 @@ export class AgentSession {
   private active: ActiveRun | undefined;
   private closing?: Promise<void>;
   private closed = false;
+  private closeSettled = false;
+  private closeListeners = new Set<() => void>();
   private storageFault = false;
   private paused = false;
   private queue: QueuedInput[] = [];
@@ -72,13 +75,7 @@ export class AgentSession {
     this.sequence = projectSession(history).lastSequence;
     this.limits = resolveLimits(options.limits);
     this.extensions = options.extensions ?? [];
-    const pending = new Map<string, QueuedInput>();
-    for (const event of history) {
-      const p = eventObject(event.payload);
-      if (event.type === 'input.enqueued') pending.set(String(p.id), { id: String(p.id), input: p.input as unknown as UserInput, delivery: p.delivery as 'queued' | 'steering', ...(event.runId ? { runId: event.runId } : {}) });
-      if (event.type === 'input.claimed' || event.type === 'input.cancelled') pending.delete(String(p.id));
-    }
-    this.queue = [...pending.values()].filter(i => i.delivery === 'queued');
+    this.queue = restoreInputQueue(history);
     this.paused = this.queue.length > 0; // Opening a stored queue never silently restarts work.
   }
   static async create(options: SessionOptions, resume = false): Promise<AgentSession> {
@@ -98,33 +95,7 @@ export class AgentSession {
       session = new AgentSession({ ...options, sessionId }, writer, history);
       if (!history.length) await session.commit([{ type: 'session.created', payload: { protocolVersion: 1 } }]);
       if (resume) {
-        const projection = projectSession(history);
-        const repaired: PendingEvent[] = projection.interruptedRuns.map(runId => ({
-          type: 'run.settled', runId, payload: { recovered: true, reason: 'interrupted' }
-        }));
-        for (const invocationId of projection.unresolvedInvocations) repaired.push({ type: 'tool.settled', payload: { invocationId, outcome: 'unknown', content: 'Execution outcome unknown; reconcile before repeating side effects.' } });
-        const messages: Message[] = [];
-        let changed = false;
-        for (let i = 0; i < projection.messages.length; i++) {
-          const message = projection.messages[i]!;
-          messages.push(message);
-          if (message.role !== 'assistant' || !message.toolCalls?.length) continue;
-          const results = new Map<string, Message>();
-          while (projection.messages[i + 1]?.role === 'tool') {
-            const result = projection.messages[++i]!;
-            results.set(result.toolCallId!, result);
-          }
-          for (const call of message.toolCalls) {
-            const recorded = results.get(call.id);
-            if (recorded) { messages.push(recorded); continue; }
-            const started = history.some(event => event.type === 'tool.started' && eventObject(event.payload).providerCallId === call.id);
-            messages.push({ id: newId(), role: 'tool', toolCallId: call.id, name: call.name,
-              content: started ? 'Outcome unknown after interruption. Do not repeat side effects; reconcile actual state first.'
-                : 'Not executed: interrupted before a started record was committed.' });
-            changed = true;
-          }
-        }
-        if (changed) repaired.push({ type: 'context.repaired', payload: jsonData({ messages, reason: 'interrupted_tool_groups' }) });
+        const repaired = sessionRecoveryEvents(history);
         if (repaired.length) await session.commit(repaired);
       }
       for (const extension of session.extensions) await extension.setup?.({
@@ -172,6 +143,11 @@ export class AgentSession {
     });
   }
   observe(): AsyncIterable<Observation> { return this.hub.observe(); }
+  /** Stops the active run, including runs started from the durable queue. */
+  cancelActive(reason = 'user_cancelled'): void {
+    this.paused = true;
+    this.active?.controller.abort(reason);
+  }
   private assertReady(): void {
     if (this.closed || this.closing) throw new SDKError('SESSION_CLOSED', 'Session is closed');
     if (this.storageFault) throw new SDKError('STORAGE_ERROR', 'Session requires recovery');
@@ -286,6 +262,7 @@ export class AgentSession {
       failure = errorMessage(error);
       if (this.storageFault) { status = 'failed'; reason = 'storage_error'; }
       else if (signal.aborted) { status = run.controller.signal.aborted ? 'cancelled' : 'stopped'; reason = run.controller.signal.aborted ? 'user_cancelled' : 'time_limit'; }
+      else if(error instanceof SDKError && error.code==='MODEL_REQUEST_TIMEOUT'){status='stopped';reason='model_request_timeout';}
       else { status = 'failed'; reason = 'model_error'; }
     }
     timeout.dispose();
@@ -438,6 +415,12 @@ export class AgentSession {
     }
     return result;
   }
+  /** Lifecycle ownership can observe disposal without replacing public methods. */
+  onClosed(listener: () => void): () => void {
+    if (this.closeSettled) listener();
+    else this.closeListeners.add(listener);
+    return () => { this.closeListeners.delete(listener); };
+  }
   close(): Promise<void> {
     this.closing ??= Promise.resolve().then(async () => {
       this.paused = true; this.active?.controller.abort('closed');
@@ -449,6 +432,10 @@ export class AgentSession {
       try { await this.writer.flush(); } catch (error) { failures.push(error); }
       finally { await this.writer.close(); this.closed = true; this.hub.close(); }
       if (failures.length) throw new AggregateError(failures, 'Session cleanup failed');
+    }).finally(() => {
+      this.closeSettled = true;
+      for (const listener of this.closeListeners) listener();
+      this.closeListeners.clear();
     });
     return this.closing;
   }

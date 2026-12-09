@@ -1,6 +1,7 @@
 import { assertJson, errorMessage, newId, SDKError } from '../contracts.js';
 import type { JsonValue, Observation, RunResult, UserInput } from '../contracts.js';
 import type { AgentRun, AgentSession } from '../session.js';
+import type { SessionPort } from '../session/session-port.js';
 import { MAX_STRUCTURED_PAYLOAD_BYTES } from '../payload-limits.js';
 
 export interface MessageEndpoint {
@@ -12,8 +13,8 @@ export interface MessageEndpoint {
 interface RpcRequest { version: 1; id: string; method: string; payload: Record<string, JsonValue> }
 interface RpcReply { version: 1; id: string; ok: boolean; value?: unknown; error?: string }
 
-export function installWorkerHost(options: { endpoint: MessageEndpoint; factory(config: JsonValue): Promise<AgentSession> }): { close(): Promise<void> } {
-  const sessions = new Map<string, AgentSession>(), runs = new Map<string, AgentRun>();
+export function installWorkerHost(options: { endpoint: MessageEndpoint; factory(config: JsonValue): Promise<SessionPort> }): { close(): Promise<void> } {
+  const sessions = new Map<string, SessionPort>(), runs = new Map<string, AgentRun>();
   const observers = new Map<string, AsyncIterator<Observation>>();
   const pendingObservers = new Set<string>();
   let closing: Promise<void> | undefined;
@@ -49,6 +50,10 @@ export function installWorkerHost(options: { endpoint: MessageEndpoint; factory(
       case 'session.snapshot': return session(p.sessionId).snapshot();
       case 'session.steer': return session(p.sessionId).steer(p.input as unknown as UserInput);
       case 'session.enqueue': return session(p.sessionId).enqueue(p.input as unknown as UserInput);
+      case 'session.cancelInput': await session(p.sessionId).cancelInput(String(p.inputId)); return null;
+      case 'session.resumeQueue': await session(p.sessionId).resumeQueue(); return null;
+      case 'session.waitForIdle': await session(p.sessionId).waitForIdle(); return null;
+      case 'session.cancelActive': session(p.sessionId).cancelActive(); return null;
       case 'session.respond': await session(p.sessionId).respond(String(p.requestId), p.answer ?? null); return null;
       case 'session.close': await session(p.sessionId).close(); sessions.delete(String(p.sessionId)); return null;
       case 'run.result': return run(p.runId).result;
@@ -107,6 +112,10 @@ export interface RemoteSession {
   getSnapshot(): Promise<ReturnType<AgentSession['snapshot']>>;
   steer(input: UserInput): Promise<string>;
   enqueue(input: UserInput): Promise<string>;
+  cancelInput(id: string): Promise<void>;
+  resumeQueue(): Promise<void>;
+  waitForIdle(): Promise<void>;
+  cancelActive(): Promise<void>;
   respond(id: string, answer: JsonValue): Promise<void>;
   observe(): AsyncIterable<Observation>;
   close(): Promise<void>;
@@ -163,6 +172,10 @@ export function createWorkerClient(endpoint: MessageEndpoint) {
         getSnapshot: () => call('session.snapshot', { sessionId }),
         steer: input => call('session.steer', { sessionId, input: input as unknown as JsonValue }),
         enqueue: input => call('session.enqueue', { sessionId, input: input as unknown as JsonValue }),
+        cancelInput: inputId => call('session.cancelInput', {sessionId,inputId}),
+        resumeQueue: () => call('session.resumeQueue', {sessionId}),
+        waitForIdle: () => call('session.waitForIdle', {sessionId}),
+        cancelActive: () => call('session.cancelActive', {sessionId}),
         respond: (requestId, answer) => call('session.respond', { sessionId, requestId, answer }),
         observe: () => observe({ sessionId }),
         close: () => call('session.close', { sessionId })

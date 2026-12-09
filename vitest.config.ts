@@ -1,9 +1,9 @@
-import { defineConfig } from 'vitest/config';
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
-    include: ['packages/**/*.test.ts'],
+    include: ["packages/**/*.test.ts", "scripts/**/*.test.ts"],
     testTimeout: 10_000,
-    restoreMocks: true
-  }
+    restoreMocks: true,
+  },
 });

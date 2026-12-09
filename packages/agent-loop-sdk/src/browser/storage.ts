@@ -57,6 +57,21 @@ export async function idbTransaction<T>(db: IDBDatabase, names: string[], mode: 
   catch (error) { try { tx.abort(); } catch { /* already settled */ } await done.catch(() => {}); throw error; }
 }
 interface SessionRow { id: string; epoch: number; owner: string; sequence: number }
+/** Explicit maintenance operation. It never steals a live session writer lock. */
+export async function deleteIndexedDBSession(options: {databaseName:string;sessionId:string;ownership?:OwnershipProvider}):Promise<void> {
+  if(!options.sessionId || options.sessionId.length>200)throw new SDKError('INVALID_SESSION','Invalid session ID');
+  const ownership=options.ownership ?? createWebLockOwnership();
+  const release=await ownership.acquire(`flash-agent:${options.databaseName}:${options.sessionId}`);
+  let db:IDBDatabase|undefined;
+  try {
+    db=await openAgentDatabase(options.databaseName);
+    await idbTransaction(db,['journalSessions','journalEvents','journalCommands'],'readwrite',async tx=>{
+      await idbRequest(tx.objectStore('journalEvents').delete(IDBKeyRange.bound([options.sessionId,0],[options.sessionId,Number.MAX_SAFE_INTEGER])));
+      await idbRequest(tx.objectStore('journalCommands').delete(IDBKeyRange.bound([options.sessionId,''],[options.sessionId,'\uffff'])));
+      await idbRequest(tx.objectStore('journalSessions').delete(options.sessionId));
+    });
+  }finally{db?.close();await release();}
+}
 export async function createIndexedDBJournal(options: { databaseName: string; ownership?: OwnershipProvider }): Promise<JournalStore & { dispose(): Promise<void> }> {
   const db = await openAgentDatabase(options.databaseName);
   const ownership = options.ownership ?? createWebLockOwnership();

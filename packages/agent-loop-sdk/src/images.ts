@@ -1,17 +1,8 @@
 import { assertJson, SDKError } from './contracts.js';
 import { MAX_MESSAGE_BYTES, MAX_STRUCTURED_PAYLOAD_BYTES } from './payload-limits.js';
 
-export type ImageMediaType = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp';
-export interface ImageOptions { detail?: 'auto' | 'low' | 'high'; alt?: string }
-export interface ImagePart extends ImageOptions {
-  type: 'image';
-  source:
-    | { type: 'base64'; mediaType: ImageMediaType; data: string }
-    | { type: 'url'; url: string };
-}
-export interface TextPart { type: 'text'; text: string }
-export type MessagePart = TextPart | ImagePart;
-export type MessageContent = string | readonly MessagePart[];
+import type { ImageMediaType, ImageOptions, ImagePart, TextPart, MessagePart, MessageContent } from './content-types.js';
+export type { ImageMediaType, ImageOptions, ImagePart, TextPart, MessagePart, MessageContent } from './content-types.js';
 export const IMAGE_LIMITS = Object.freeze({
   maxImageBytes: 4 * 1024 * 1024,
   maxTotalImageBytesPerMessage: 8 * 1024 * 1024,

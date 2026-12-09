@@ -15,12 +15,14 @@ export class ResponseAccumulator {
   private usage: Partial<UsageRecord> = {};
   private reason?: ModelResponse['finish'];
   private native?: JsonValue;
-  get hasOutput(): boolean { return this.text.length > 0 || this.calls.size > 0; }
+  private hasSummary=false;
+  get hasOutput(): boolean { return this.text.length > 0 || this.calls.size > 0 || this.hasSummary; }
   get partialUsage(): Partial<UsageRecord> { return { ...this.usage }; }
   apply(event: ModelEvent): void {
     if (event.type === 'error') throw event.error;
     if (this.reason && event.type !== 'usage' && event.type !== 'native') throw new SDKError('INVALID_STREAM', 'Output after response finish');
     switch (event.type) {
+      case 'reasoning.summary': this.hasSummary ||= Boolean(event.delta); break;
       case 'text':
         this.text += event.delta;
         if (this.text.length > 1_048_576) throw new SDKError('OUTPUT_LIMIT', 'Model output too large');
