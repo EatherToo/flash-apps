@@ -1,6 +1,6 @@
 import { invariant } from "@flash/toolbox-contracts";
 import type { UserInput, SessionPort } from "@flash/agent-loop";
-import { ToolboxDatabase } from "../database";
+import { ToolboxDatabase } from "../persistence/database";
 import { openProjectAgent } from "./project-agent";
 
 // Decorate only the existing public Session boundary; reuse SDK RPC/observations.

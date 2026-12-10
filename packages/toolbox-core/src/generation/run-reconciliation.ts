@@ -1,5 +1,5 @@
 import type { JournalEvent, RunResult } from "@flash/agent-loop";
-import type { ToolboxDatabase } from "../database";
+import type { ToolboxDatabase } from "../persistence/database";
 
 export function createRunReconciler(
   db: ToolboxDatabase,

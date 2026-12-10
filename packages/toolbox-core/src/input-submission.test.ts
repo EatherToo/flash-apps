@@ -1,10 +1,10 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { ToolboxDatabase } from "./database";
+import { ToolboxDatabase } from "./persistence/database";
 import {
   prepareInputSubmission,
   acknowledgeInputSubmission,
-} from "./input-submission";
+} from "./inputs/input-submission";
 
 let db: ToolboxDatabase;
 beforeEach(() => {

@@ -1,12 +1,8 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as esbuild from "esbuild";
-import { ToolboxDatabase } from "./database";
-import { createProject, readSnapshot } from "./storage";
-import { compileArtifact } from "./artifact";
-import type { Compiler } from "./artifact";
-import { approvedLibraries } from "./libraries";
-import type { SourceSnapshot } from "./storage";
+import { ToolboxDatabase, createProject, readSnapshot, compileArtifact, approvedLibraries } from "./index";
+import type { Compiler, SourceSnapshot } from "./index";
 
 const manifest = {
   formatVersion: 1,

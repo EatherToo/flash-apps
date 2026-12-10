@@ -1,12 +1,13 @@
 import { invariant } from "@flash/toolbox-contracts";
-import type { ToolboxDatabase } from "../database";
+import type { ToolboxDatabase } from "../persistence/database";
 import type { EditorLease } from "../projects/editor-lease";
 import { readSnapshot, snapshotText } from "../projects/snapshots";
 import { setDraftLibraries } from "../projects/draft-libraries";
-import { compileArtifact, inspectJavascript } from "../artifact";
-import type { Compiler } from "../artifact";
-import { approvedLibraries } from "../libraries";
-import { storeArtifact } from "../publishing";
+import { compileArtifact } from "./compile-artifact";
+import { inspectJavascript } from "./javascript-policy";
+import type { Compiler } from "./compile-artifact";
+import { approvedLibraries } from "./approved-libraries";
+import { storeArtifact } from "../projects/publishing";
 
 export async function prepareDraftArtifact(
   db: ToolboxDatabase,

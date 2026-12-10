@@ -1,9 +1,8 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ToolboxDatabase } from "./database";
-import { ingestImage, saveInputDraft, loadInputDraft } from "./attachments";
+import { ToolboxDatabase, ingestImage, saveInputDraft, loadInputDraft } from "./index";
 import { LIMITS } from "@flash/toolbox-contracts";
-import { garbageCollectBlobs } from "./maintenance";
+import { garbageCollectBlobs } from "./maintenance/content-maintenance";
 const png = Uint8Array.from(
   atob(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",

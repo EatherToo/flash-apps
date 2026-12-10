@@ -1,19 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { ResponseAccumulator, parseSSE, runModelStep } from './model.js';
 import type { ModelAdapter, ModelEvent } from './contracts.js';
-import { createAnthropicAdapter, createOpenAIAdapter } from './providers.js';
+import { AnthropicProvider, OpenAIChatProvider } from './providers.js';
 
 describe('model transport and attempt isolation', () => {
   it('standardizes real context usage without double-counting cached OpenAI tokens', async () => {
     const request = { model: 'm', messages: [], tools: [], maxOutputTokens: 100 };
-    const anthropic = createAnthropicAdapter({ apiKey: () => 'key', fetch: async () => new Response([
+    const anthropic = new AnthropicProvider({ apiKey: () => 'key', fetch: async () => new Response([
       { type: 'message_start', message: { usage: { input_tokens: 10, cache_read_input_tokens: 100, cache_creation_input_tokens: 20 } } },
       { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 2 } },
       { type: 'message_stop' }
     ].map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('')) });
     const a = await runModelStep(anthropic, request, { signal: new AbortController().signal });
     expect(a.usage[0]).toMatchObject({ inputTokens: 10, cacheReadTokens: 100, cacheWriteTokens: 20, contextTokens: 130 });
-    const openai = createOpenAIAdapter({ apiKey: () => 'key', fetch: async () => new Response([
+    const openai = new OpenAIChatProvider({ apiKey: () => 'key', fetch: async () => new Response([
       { choices: [{ delta: {}, finish_reason: 'stop' }] },
       { choices: [], usage: { prompt_tokens: 120, completion_tokens: 2, prompt_tokens_details: { cached_tokens: 100 } } }
     ].map(frame => `data: ${JSON.stringify(frame)}\n\n`).join('') + 'data: [DONE]\n\n') });
@@ -93,14 +93,14 @@ describe('model transport and attempt isolation', () => {
       { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 4 } },
       { type: 'message_stop' }
     ];
-    const adapter = createAnthropicAdapter({ apiKey: () => 'secret', fetch: async () => new Response(frames.map(f => `data: ${JSON.stringify(f)}\n\n`).join('')) });
+    const adapter = new AnthropicProvider({ apiKey: () => 'secret', fetch: async () => new Response(frames.map(f => `data: ${JSON.stringify(f)}\n\n`).join('')) });
     const result = await runModelStep(adapter, { model: 'm', messages: [], tools: [], maxOutputTokens: 50 }, { signal: new AbortController().signal });
     expect(result.response.text).toBe('hello');
     expect(result.usage[0]).toMatchObject({ inputTokens: 12, outputTokens: 4 });
   });
 
   it('handles OpenAI usage-only frames and SSE errors', async () => {
-    const adapter = createOpenAIAdapter({ apiKey: () => 'secret', fetch: async () => new Response([
+    const adapter = new OpenAIChatProvider({ apiKey: () => 'secret', fetch: async () => new Response([
       { choices: [{ delta: { content: 'ok' }, finish_reason: null }] },
       { choices: [{ delta: {}, finish_reason: 'stop' }] },
       { choices: [], usage: { prompt_tokens: 5, completion_tokens: 2 } }
@@ -108,7 +108,7 @@ describe('model transport and attempt isolation', () => {
     const request = { model: 'm', messages: [], tools: [], maxOutputTokens: 50 };
     const result = await runModelStep(adapter, request, { signal: new AbortController().signal });
     expect(result.usage[0]).toMatchObject({ inputTokens: 5, outputTokens: 2 });
-    const failed = createAnthropicAdapter({ apiKey: () => 'secret', fetch: async () => new Response('data: {"type":"error","error":{"type":"overloaded_error","message":"busy"}}\n\n') });
+    const failed = new AnthropicProvider({ apiKey: () => 'secret', fetch: async () => new Response('data: {"type":"error","error":{"type":"overloaded_error","message":"busy"}}\n\n') });
     await expect(runModelStep(failed, request, { signal: new AbortController().signal, maxAttempts: 1 })).rejects.toThrow('busy');
   });
 });

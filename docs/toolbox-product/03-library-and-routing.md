@@ -12,7 +12,7 @@
 | `/apps/:projectId` | 独立使用页 | 打开时解析并固定的当前 Release |
 | `/apps/:projectId/releases/:releaseId` | 固定历史发布 | 该 Release 的不可变产物 |
 
-编辑页的预览/发布版本标签通过 `?panel=preview|releases` 表示；侧栏状态与输入内容不进入 URL。旧 `?app=...&edit=1` 只做一次兼容跳转，不长期保留两套页面规则。
+编辑页的预览/发布版本标签通过 `?panel=preview|releases` 表示；侧栏状态与输入内容不进入 URL。`?app=...&edit=1` 不再作为产品入口或兼容跳转；开发原型必须显式指定 `?prototype=1`。
 
 托管配置需把平台路由回退到平台 index.html，运行域自身有独立配置。刷新、复制链接、浏览器前进后退都必须可用。
 

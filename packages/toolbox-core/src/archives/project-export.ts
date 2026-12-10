@@ -1,6 +1,6 @@
 import { BlobReader, BlobWriter, ZipWriter } from "@zip.js/zip.js";
 import { invariant, LIMITS } from "@flash/toolbox-contracts";
-import type { ToolboxDatabase } from "../database";
+import type { ToolboxDatabase } from "../persistence/database";
 import { packageSchema } from "./project-schema";
 import type { PackageData } from "./project-schema";
 

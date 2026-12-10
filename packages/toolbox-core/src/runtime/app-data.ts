@@ -1,7 +1,7 @@
 import { assertJson } from "@flash/agent-loop";
 import { invariant, LIMITS, sha256, textBytes } from "@flash/toolbox-contracts";
 import type { Capability } from "@flash/toolbox-contracts";
-import { ToolboxDatabase } from "../database";
+import { ToolboxDatabase } from "../persistence/database";
 import type { AppRecord } from "../persistence/records";
 
 export interface AppDataBinding {

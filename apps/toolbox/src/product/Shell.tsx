@@ -13,13 +13,13 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { database } from "./services";
+import { database } from "./infrastructure/app-context";
 import { useProductUI } from "./ui-state";
 import { runDeletionJobs, garbageCollectBlobs } from "@flash/toolbox-core";
 import { OfflineStatus } from "./OfflineStatus";
 import { InstallOffer } from "./platform/InstallOffer";
 const Settings = lazy(() =>
-  import("./Settings").then((module) => ({ default: module.Settings })),
+  import("./settings/Settings").then((module) => ({ default: module.Settings })),
 );
 export interface ShellContext {
   toolbarMount: HTMLDivElement | null;

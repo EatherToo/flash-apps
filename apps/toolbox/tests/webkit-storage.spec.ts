@@ -1,9 +1,9 @@
 import { test, expect } from "./browser-fixtures";
 import { fileURLToPath } from "node:url";
-const databaseModule = `/@fs${fileURLToPath(new URL("../../../packages/toolbox-core/src/database.ts", import.meta.url))}`;
-const storageModule = `/@fs${fileURLToPath(new URL("../../../packages/toolbox-core/src/storage.ts", import.meta.url))}`;
+const databaseModule = `/@fs${fileURLToPath(new URL("../../../packages/toolbox-core/src/persistence/database.ts", import.meta.url))}`;
+const storageModule = `/@fs${fileURLToPath(new URL("../../../packages/toolbox-core/src/persistence/blob-store.ts", import.meta.url))}`;
 
-test("legacy Blob records in a real V3 database remain readable and become bytes only on rewrite", async ({
+test("current database stores bytes and restores Blob contents after reopening", async ({
   page,
 }) => {
   await page.goto("/");
@@ -11,35 +11,12 @@ test("legacy Blob records in a real V3 database remain readable and become bytes
     async ({ databaseModule, storageModule }) => {
       const { ToolboxDatabase } = await import(databaseModule);
       const { makeBlob } = await import(storageModule);
-      const name = `legacy-blob-browser-${crypto.randomUUID()}`;
+      const name = `binary-storage-browser-${crypto.randomUUID()}`;
       const database = new ToolboxDatabase(name);
-      const content = await makeBlob("legacy browser file", "text/plain");
-      const legacy = await new Promise<IDBDatabase>((resolve, reject) => {
-        const request = indexedDB.open(name, 30);
-        request.onupgradeneeded = () => {
-          for (const table of database.tables) {
-            const store = request.result.createObjectStore(table.name, {
-              keyPath: table.schema.primKey.keyPath,
-              autoIncrement: table.schema.primKey.auto,
-            });
-            for (const index of table.schema.indexes)
-              store.createIndex(index.name, index.keyPath, {
-                unique: index.unique,
-                multiEntry: index.multi,
-              });
-          }
-        };
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-      });
-      await new Promise<void>((resolve, reject) => {
-        const tx = legacy.transaction("blobs", "readwrite");
-        tx.objectStore("blobs").put(content);
-        tx.oncomplete = () => resolve();
-        tx.onabort = () => reject(tx.error);
-      });
-      legacy.close();
+      const content = await makeBlob("browser file", "text/plain");
       try {
+        await database.blobs.add(content);
+        database.close();
         await database.open();
         const restored = await database.blobs.get(content.id);
         const raw = () =>
@@ -51,14 +28,14 @@ test("legacy Blob records in a real V3 database remain readable and become bytes
               .get(content.id);
             request.onsuccess = () => resolve(request.result);
           });
-        const before = (await raw()).data instanceof Blob;
+        const before = (await raw()).data instanceof ArrayBuffer;
         const text = await restored.data.text();
         await database.blobs.update(content.id, { touchedAt: 99 });
         return {
           version: database.backendDB().version,
           id: restored.id === content.id,
           text,
-          beforeBlob: before,
+          beforeBytes: before,
           afterBytes: (await raw()).data instanceof ArrayBuffer,
           afterText: await (await database.blobs.get(content.id)).data.text(),
         };
@@ -69,14 +46,14 @@ test("legacy Blob records in a real V3 database remain readable and become bytes
     { databaseModule, storageModule },
   );
   expect(evidence).toEqual({
-    version: 40,
+    version: 10,
     id: true,
-    text: "legacy browser file",
-    beforeBlob: true,
+    text: "browser file",
+    beforeBytes: true,
     afterBytes: true,
-    afterText: "legacy browser file",
+    afterText: "browser file",
   });
-  console.log("Browser legacy Blob evidence", JSON.stringify(evidence));
+  console.log("Browser binary storage evidence", JSON.stringify(evidence));
 });
 
 test("records WebKit ephemeral Blob storage limits separately from a normal profile", async ({

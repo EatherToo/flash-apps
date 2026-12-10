@@ -1,6 +1,6 @@
 import { diffLines } from "diff";
 import { sha256 } from "@flash/toolbox-contracts";
-import type { ToolboxDatabase } from "../database";
+import type { ToolboxDatabase } from "../persistence/database";
 import type { FileChangePreview } from "./types";
 import { displayValue } from "./display";
 

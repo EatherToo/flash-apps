@@ -1,6 +1,6 @@
 import { invariant } from "@flash/toolbox-contracts";
 import type { Draft } from "@flash/toolbox-contracts";
-import { ToolboxDatabase } from "../database";
+import { ToolboxDatabase } from "../persistence/database";
 import { assertLease } from "./editor-lease";
 import type { EditorLease } from "./editor-lease";
 import { readSnapshot } from "./snapshots";

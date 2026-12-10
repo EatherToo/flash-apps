@@ -30,7 +30,10 @@ const router = createBrowserRouter([
     children: [
       { path: "/", element: <LibraryPage /> },
       { path: "/new", lazy: () => import("./CreatePage") },
-      { path: "/projects/:projectId/edit", lazy: () => import("./EditorPage") },
+      {
+        path: "/projects/:projectId/edit",
+        lazy: () => import("./editor/EditorPage"),
+      },
     ],
   },
   {

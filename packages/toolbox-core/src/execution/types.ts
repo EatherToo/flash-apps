@@ -1,5 +1,5 @@
 import type { Message } from "@flash/agent-loop";
-import type { ToolActivity } from "../tool-activity";
+import type { ToolActivity } from "./tool-projection";
 
 export type ExecutionEntry =
   | { kind: "message"; id: string; runId: string; message: Message }

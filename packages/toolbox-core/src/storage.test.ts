@@ -12,8 +12,8 @@ import {
   POLICY_VERSION,
   sha256,
 } from "@flash/toolbox-contracts";
-import { ToolboxDatabase } from "./database";
-import { artifactContentHash } from "./artifact-integrity";
+import { ToolboxDatabase } from "./persistence/database";
+import { artifactContentHash } from "./compilation/artifact-integrity";
 import {
   acquireEditor,
   createProductWorkspace,
@@ -23,15 +23,15 @@ import {
   saveCheckpoint,
   snapshotText,
   trashProject,
-} from "./storage";
-import type { EditorLease } from "./storage";
+} from "./index";
+import type { EditorLease } from "./projects/editor-lease";
 import {
   publish,
   recordRuntimeLoaded,
   resolvePublished,
   restoreRelease,
   storeArtifact,
-} from "./publishing";
+} from "./projects/publishing";
 
 export const testManifest: AppManifest = {
   formatVersion: 1,

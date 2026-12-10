@@ -1,6 +1,6 @@
 import { invariant } from "@flash/toolbox-contracts";
 import type { Checkpoint, Draft } from "@flash/toolbox-contracts";
-import type { ToolboxDatabase } from "../database";
+import type { ToolboxDatabase } from "../persistence/database";
 import { assertLease } from "./editor-lease";
 import type { EditorLease } from "./editor-lease";
 import { readSnapshot } from "./snapshots";

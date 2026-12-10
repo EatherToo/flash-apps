@@ -2,7 +2,7 @@ import { fileTypeFromBlob } from "file-type";
 import { imageFromBlob, IMAGE_LIMITS } from "@flash/agent-loop/images";
 import { invariant, LIMITS, textBytes } from "@flash/toolbox-contracts";
 import type { InputAttachment, InputDraft } from "@flash/toolbox-contracts";
-import { ToolboxDatabase } from "../database";
+import { ToolboxDatabase } from "../persistence/database";
 import { makeBlob } from "../persistence/blob-store";
 
 export interface ImageIngestOptions {

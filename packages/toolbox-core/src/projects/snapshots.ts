@@ -1,6 +1,6 @@
 import { invariant } from "@flash/toolbox-contracts";
 import type { Project, Draft } from "@flash/toolbox-contracts";
-import type { ToolboxDatabase } from "../database";
+import type { ToolboxDatabase } from "../persistence/database";
 import { mimeForPath } from "../persistence/blob-store";
 
 export interface SourceFile {

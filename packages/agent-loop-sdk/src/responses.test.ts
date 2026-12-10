@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { createSession, createMemoryJournal } from "./index";
-import { createOpenAIResponsesAdapter } from "./responses";
+import { OpenAIResponsesProvider } from "./providers";
 import type { ModelEvent, ModelRequest } from "./contracts";
 const request: ModelRequest = {
   model: "gpt-6.1-sol",
@@ -20,7 +20,7 @@ function stream(events: unknown[]) {
 it("uses Responses input, images and flat function tools, and replays function outputs with store disabled", async () => {
   let body: any,
     url = "";
-  const adapter = createOpenAIResponsesAdapter({
+  const adapter = new OpenAIResponsesProvider({
     apiKey: () => "test-only",
     baseUrl: "https://gateway.example/v1",
     fetch: async (input, init) => {
@@ -117,7 +117,7 @@ it("assembles streamed tool arguments by call ID and preserves native reasoning 
     summary: [],
     encrypted_content: "opaque",
   };
-  const adapter = createOpenAIResponsesAdapter({
+  const adapter = new OpenAIResponsesProvider({
     apiKey: () => "test",
     fetch: async () =>
       stream([
@@ -191,7 +191,7 @@ it.each([
 ])(
   "maps incomplete reason %s without dispatching truncated calls",
   async (reason, expected) => {
-    const adapter = createOpenAIResponsesAdapter({
+    const adapter = new OpenAIResponsesProvider({
       apiKey: () => "test",
       fetch: async () =>
         stream([
@@ -220,7 +220,7 @@ it("rejects missing terminal events and propagates provider failures", async () 
       },
     ],
   ]) {
-    const adapter = createOpenAIResponsesAdapter({
+    const adapter = new OpenAIResponsesProvider({
       apiKey: () => "test",
       fetch: async () => stream(events),
     });
@@ -244,7 +244,7 @@ it("does not duplicate terminal-only text or arguments, and replays encrypted re
     },
     bodies: any[] = [];
   let call = 0;
-  const adapter = createOpenAIResponsesAdapter({
+  const adapter = new OpenAIResponsesProvider({
     apiKey: () => "test",
     fetch: async (_input, init) => {
       bodies.push(JSON.parse(String(init?.body)));
@@ -316,7 +316,7 @@ it("does not duplicate terminal-only text or arguments, and replays encrypted re
   expect(bodies[1].store).toBe(false);
 });
 it("does not turn a failed terminal status into a successful stop", async () => {
-  const adapter = createOpenAIResponsesAdapter({
+  const adapter = new OpenAIResponsesProvider({
     apiKey: () => "test",
     fetch: async () =>
       stream([
@@ -346,7 +346,7 @@ it("streams only provider-public reasoning summaries and preserves them at the d
     ],
     encrypted_content: "opaque-private-payload",
   };
-  const adapter = createOpenAIResponsesAdapter({
+  const adapter = new OpenAIResponsesProvider({
     apiKey: () => "test",
     fetch: async (_input, init) => {
       body = JSON.parse(String(init?.body));
@@ -393,7 +393,7 @@ it("streams only provider-public reasoning summaries and preserves them at the d
 });
 it("commits a public summary even when the response fails before an assistant message is committed", async () => {
   const journal = createMemoryJournal();
-  const adapter = createOpenAIResponsesAdapter({
+  const adapter = new OpenAIResponsesProvider({
     apiKey: () => "test",
     fetch: async () =>
       stream([

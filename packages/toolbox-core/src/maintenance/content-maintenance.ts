@@ -1,5 +1,5 @@
 import { invariant } from "@flash/toolbox-contracts";
-import type { ToolboxDatabase } from "../database";
+import type { ToolboxDatabase } from "../persistence/database";
 import { blobReferenceTables, collectBlobReferences } from "./blob-references";
 
 export async function garbageCollectBlobs(

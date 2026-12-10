@@ -9,7 +9,7 @@
 | 领域事务、CAS、幂等、迁移、配额与恢复 | Vitest、fake-indexeddb，关键路径再由 Chrome IndexedDB 回归 | 各支持浏览器的配额拒绝、磁盘/进程故障实测 |
 | 应用隔离：独立 origin、opaque iframe、禁止平台 DOM/IndexedDB | Chrome `runtime.spec.ts`；WebKit 正常配置回归通过 | 实际 Safari/iOS Safari 与 Android 浏览器的设备覆盖 |
 | AppData 持久化、草稿/发布/历史数据隔离 | 核心测试、Chrome 运行器重建与干净浏览器备份恢复 | 浏览器主动回收存储、系统驱逐页面后的设备恢复 |
-| 二进制持久化与旧记录兼容 | V4 字节后端、旧 V3 Blob 延迟转换、精确 hash、事务回滚；WebKit 临时会话文件/图片/刷新与生成发布恢复专项通过 | 临时会话结束后的清理由浏览器决定；实际 Safari/iOS 私密窗口和低内存设备仍未验收 |
+| 二进制持久化 | 首版完整 schema、ArrayBuffer 字节后端、精确 hash、事务回滚；不支持旧 Blob 行及历史迁移。历史 WebKit 临时会话证据见下文，本轮验证见实施进度 | 临时会话结束后的清理由浏览器决定；实际 Safari/iOS 私密窗口和低内存设备仍未验收 |
 | SDK 生成、发布版本、独立使用、备份恢复 | Chrome `product.spec.ts`；WebKit 正常配置回归通过 | 实机触控、系统文件框与浏览器退出/恢复 |
 | 工具步骤、失败、中断恢复与队列 | 核心 TDD、Chrome/WebKit 真实 Worker 终止回归通过 | 系统杀进程后的实际设备恢复 |
 | 真正付费 Provider 图文、工具、发布 | Chrome → 本地代理 → `gpt-6.1-sol` 验收通过 | WebKit 的真实服务调用尚未单独执行；不等于所有 Provider 均验证 |
@@ -83,7 +83,7 @@ pnpm --filter @flash/toolbox test:upgrade
 
 已纳入根 `pnpm check` 和 `test:toolbox`。专项服务器临时构建 A/B 两份生产产物，通过真实 Service Worker 更新和独立 HTML 标识验证，不使用脚本伪造更新事件。SDK 请求使用本机 SSE 夹具，仅为观察真实 Worker 的启动/取消；不冒充真实 Provider 验收。
 
-通过的五项行为：
+历史版本通过的五项行为（第 3 项旧数据库迁移已随旧版兼容清理移除；当前专项覆盖其余四项）：
 
 1. 其他标签页激活 B 后，编辑页仍保持 A 和原 `performance.timeOrigin`，最后输入不变；本页回到应用墙确认后切换 B，输入仍持久存在，Key 仍只在内存。
 2. SDK 请求运行期间，应用墙更新按钮禁用；停止并离开后，上游本地连接已中止，输入已保存，再允许更新。
@@ -96,6 +96,8 @@ pnpm --filter @flash/toolbox test:upgrade
 纳入该专项后的完整 `pnpm check` 通过：265 项单元测试与 38 项浏览器检查（SDK 6、产品/原型/运行器 25、生产离线/许可证 2、更新/升级 5），构建和类型检查通过。标准检查不含 WebKit 未通过的离线要求。
 
 ## 二进制字节后端与 WebKit 临时会话
+
+以下为移除旧版兼容之前的历史验收证据；旧 V3 Blob 迁移不再是当前功能。当前字节读回测试使用首版完整 schema，命令为 `pnpm --filter @flash/toolbox exec playwright test -c playwright.webkit.config.ts tests/webkit-storage.spec.ts --grep "current database"`。
 
 ```text
 pnpm --filter @flash/toolbox test:webkit:private

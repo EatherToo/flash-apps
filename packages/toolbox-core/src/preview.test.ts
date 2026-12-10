@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, expect, it } from "vitest";
-import { ToolboxDatabase } from "./database";
-import { createProject } from "./storage";
-import { resolveDraftPreview } from "./preview";
+import { ToolboxDatabase, createProject, resolveDraftPreview } from "./index";
 const db = new ToolboxDatabase(`preview-${crypto.randomUUID()}`);
 afterEach(async () => {
   await db.delete();

@@ -1,5 +1,5 @@
 import { z } from "@flash/toolbox-contracts";
-import type { ToolboxDatabase } from "../database";
+import type { ToolboxDatabase } from "../persistence/database";
 const eventSchema = z.strictObject({
   event: z.enum([
     "runtime_failed",

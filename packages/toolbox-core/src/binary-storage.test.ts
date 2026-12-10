@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
-import Dexie from "dexie";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { ToolboxDatabase } from "./database";
-import { makeBlob, createProject, readSnapshot, snapshotText } from "./storage";
+import { ToolboxDatabase, makeBlob, createProject, readSnapshot, snapshotText } from "./index";
 
 let db: ToolboxDatabase;
 beforeEach(() => {
@@ -43,32 +41,26 @@ it("stores new content as exact ArrayBuffer bytes while exposing the same immuta
   expect(new Uint8Array(await read!.data.arrayBuffer())).toEqual(payload);
   expect(read?.id).toBe(content.id);
 });
-it("reads real V3 Blob records without rewriting their identity or eagerly converting the database", async () => {
-  const schema = Object.fromEntries(
-    db.tables.map((table) => [
-      table.name,
-      [
-        table.schema.primKey.src,
-        ...table.schema.indexes.map((index) => index.src),
-      ].join(","),
+it("creates the complete first-version schema without upgrade steps", async () => {
+  await db.open();
+  expect(db.backendDB().version).toBe(10);
+  expect(db.tables.map((table) => table.name)).toEqual(
+    expect.arrayContaining([
+      "projectSessions", "deletionJobs", "conversationArchives", "inputDrafts",
     ]),
   );
-  const content = await makeBlob("legacy source", "text/javascript");
-  const legacy = new Dexie(db.name);
-  legacy.version(3).stores(schema);
-  await legacy.table("blobs").add(content);
-  legacy.close();
+  expect(db.inputDrafts.schema.indexes.map((index) => index.name)).toContain("projectId");
+});
+it("rejects persisted Blob rows instead of reading an obsolete binary format", async () => {
   await db.open();
-  expect(db.backendDB().version).toBe(40);
-  const read = await db.blobs.get(content.id);
-  expect(await read!.data.text()).toBe("legacy source");
-  expect(read?.id).toBe(content.id);
-  expect((await raw(content.id))?.data).toBeInstanceOf(Blob);
-  await db.blobs.update(content.id, { touchedAt: 123 });
-  expect((await raw(content.id))?.data).toBeInstanceOf(ArrayBuffer);
-  expect(await (await db.blobs.get(content.id))!.data.text()).toBe(
-    "legacy source",
-  );
+  const content = await makeBlob("unsupported representation");
+  await new Promise<void>((resolve, reject) => {
+    const transaction = db.backendDB().transaction("blobs", "readwrite");
+    transaction.objectStore("blobs").put(content);
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error);
+  });
+  await expect(db.blobs.get(content.id)).rejects.toThrow("INVALID_BINARY_STORAGE");
 });
 it("encodes bulk writes and metadata modifications inside the owning transaction", async () => {
   const a = await makeBlob("alpha"),

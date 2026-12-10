@@ -4,6 +4,15 @@ import { pathToFileURL } from "node:url";
 import ts from "typescript";
 
 export function dependencyViolation(file, specifier) {
+  const target = specifier.startsWith(".")
+    ? normalize(join(dirname(file), specifier)).replace(/\.(?:tsx?|js)$/, "")
+    : undefined;
+  if (
+    (target && [...removedEntries].some((entry) => entry.replace(/\.(?:tsx?|js)$/, "") === target)) ||
+    /^@flash\/toolbox-core\//.test(specifier) ||
+    /^@flash\/agent-loop\/providers\/(?:openai|anthropic)$/.test(specifier)
+  )
+    return "Import the current module or public entry instead of a removed compatibility path";
   if (
     file.startsWith("packages/agent-loop-sdk/") &&
     (/^@flash\/toolbox/.test(specifier) ||
@@ -41,14 +50,13 @@ export function dependencyViolation(file, specifier) {
     return "The isolated runtime must not import host product services";
 }
 
-const facades = new Set([
+const removedEntries = new Set([
   ...[
     "app-data", "artifact", "artifact-integrity", "attachments", "binary-storage",
     "broker", "diagnostics", "file-capabilities", "input-submission", "input-writer",
     "libraries", "model-errors", "offline-readiness", "install-surface", "platform-update", "preview",
-    "publishing", "recovery", "workspace-backup", "index",
+    "publishing", "recovery", "workspace-backup", "worker-session",
   ].map(name => `packages/toolbox-core/src/${name}.ts`),
-  "packages/toolbox-contracts/src/index.ts",
   "packages/toolbox-core/src/storage.ts",
   "packages/toolbox-core/src/agent.ts",
   "packages/toolbox-core/src/providers.ts",
@@ -64,6 +72,12 @@ const facades = new Set([
   "apps/toolbox/src/product/Settings.tsx",
   "apps/toolbox/src/product/AppFrame.tsx",
   "apps/toolbox/src/product/ExecutionCard.tsx",
+  "packages/agent-loop-sdk/src/responses.ts",
+]);
+const publicEntries = new Set([
+  "packages/toolbox-core/src/index.ts",
+  "packages/toolbox-contracts/src/index.ts",
+  "packages/agent-loop-sdk/src/providers.ts",
 ]);
 function sourceFiles(directory) {
   const result = [];
@@ -88,6 +102,9 @@ function sourceFiles(directory) {
 export function checkArchitecture(root = process.cwd()) {
   const violations = [],
     graph = new Map();
+  for (const entry of removedEntries)
+    if (existsSync(join(root, entry)))
+      violations.push(`${entry}: removed compatibility entries must not be recreated`);
   const files = ["packages", "apps"].flatMap((directory) =>
     sourceFiles(join(root, directory)),
   );
@@ -160,14 +177,14 @@ export function checkArchitecture(root = process.cwd()) {
     };
     inspect(source);
     if (
-      facades.has(file) &&
+      publicEntries.has(file) &&
       source.statements.some(
         (statement) =>
           !ts.isExportDeclaration(statement) && !ts.isEmptyStatement(statement),
       )
     )
       violations.push(
-        `${file}: compatibility facades must contain re-exports only`,
+        `${file}: public entries must contain re-exports only`,
       );
     graph.set(absolute, dependencies);
   }

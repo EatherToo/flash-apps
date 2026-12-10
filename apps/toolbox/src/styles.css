@@ -1,4 +1,4 @@
-/* Ordered compatibility entry: preserve the existing cross-screen cascade. */
+/* Ordered global styles: preserve the cross-screen cascade. */
 @import "./styles/tokens.css";
 @import "./styles/foundation.css";
 @import "./styles/shared-components.css";

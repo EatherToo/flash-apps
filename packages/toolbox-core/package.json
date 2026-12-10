@@ -5,12 +5,7 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts",
-    "./storage": "./src/storage.ts",
-    "./artifact": "./src/artifact.ts",
-    "./runtime": "./src/runtime.ts",
-    "./backup": "./src/backup.ts",
-    "./workspace-backup": "./src/workspace-backup.ts"
+    ".": "./src/index.ts"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

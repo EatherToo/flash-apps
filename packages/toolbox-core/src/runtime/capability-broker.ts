@@ -9,7 +9,7 @@ import {
 import type { Capability, RuntimeReply } from "@flash/toolbox-contracts";
 import { AppDataService } from "./app-data";
 import type { AppDataBinding } from "./app-data";
-import { ToolboxDatabase } from "../database";
+import { ToolboxDatabase } from "../persistence/database";
 
 const key = z.string().min(1).max(200);
 const getSchema = z.strictObject({ key });

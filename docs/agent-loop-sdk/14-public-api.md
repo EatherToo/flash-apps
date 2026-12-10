@@ -40,10 +40,10 @@ export {
 };
 ```
 
-Provider 工厂使用独立子入口，避免未使用供应商代码进入 bundle：
+Provider 使用同一公共入口导出的具体类，由构建器移除未使用实现：
 
 ```ts
-import { createAnthropicAdapter } from "@flash/agent-loop/providers/anthropic";
+import { AnthropicProvider } from "@flash/agent-loop/providers";
 ```
 
 ## 2. Session 配置

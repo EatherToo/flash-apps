@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { hasReadableOfflineResources } from "./offline-readiness";
+import { hasReadableOfflineResources } from "./platform/offline-readiness";
 it("requires actual readable bytes for every required shell resource", async () => {
   const match = vi.fn(async () => new Response("cached asset"));
   expect(

@@ -169,55 +169,6 @@ test("a pending update cannot interrupt a running SDK request; leaving stops it 
     (await (await request.get("/__upgrade/state")).json()).aborted,
   ).toBeGreaterThan(0);
 });
-test("an actual V1 connection blocks migration, shows the old-tab message and preserves input after release", async ({
-  page,
-  context,
-}) => {
-  const legacy = await context.newPage();
-  await legacy.goto("/__upgrade/legacy");
-  await legacy.waitForFunction(
-    () =>
-      (window as unknown as { legacyDatabaseReady: boolean })
-        .legacyDatabaseReady,
-  );
-  await page.goto("/new");
-  await expect(page.getByRole("status")).toContainText(
-    "本机数据升级被旧页面阻塞",
-  );
-  await legacy.evaluate(() =>
-    (
-      window as unknown as { closeLegacyDatabase(): void }
-    ).closeLegacyDatabase(),
-  );
-  await expect(page.getByLabel("创建应用的想法")).toHaveValue(
-    "升级前已保存的输入",
-  );
-  await expect(page.getByRole("status")).not.toContainText("被旧页面阻塞");
-  const preserved = await page.evaluate(async () => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open("flash-toolbox");
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    try {
-      return await new Promise<{ version: number; marker: string }>(
-        (resolve, reject) => {
-          const request = db
-            .transaction("settings")
-            .objectStore("settings")
-            .get("legacy-marker");
-          request.onsuccess = () =>
-            resolve({ version: db.version, marker: request.result.value });
-          request.onerror = () => reject(request.error);
-        },
-      );
-    } finally {
-      db.close();
-    }
-  });
-  expect(preserved).toEqual({ version: 40, marker: "preserve legacy data" });
-  console.log("Database blocked upgrade evidence", JSON.stringify(preserved));
-});
 test("a page whose database receives versionchange stops accepting writes without refreshing", async ({
   page,
   context,
@@ -235,7 +186,7 @@ test("a page whose database receives versionchange stops accepting writes withou
     .fill("升级事件前最后输入，尚未等待防抖");
   await other.evaluate(async () => {
     await new Promise<void>((resolve, reject) => {
-      const request = indexedDB.open("flash-toolbox", 50);
+      const request = indexedDB.open("flash-toolbox", 20);
       request.onupgradeneeded = () =>
         request
           .transaction!.objectStore("settings")
@@ -281,7 +232,7 @@ test("versionchange cancels an active SDK request without reloading or losing un
     .fill("数据库升级不能丢失这条未发送需求");
   await other.evaluate(async () => {
     await new Promise<void>((resolve, reject) => {
-      const request = indexedDB.open("flash-toolbox", 50);
+      const request = indexedDB.open("flash-toolbox", 20);
       request.onsuccess = () => {
         request.result.close();
         resolve();

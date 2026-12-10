@@ -22,8 +22,8 @@ pnpm dev:toolbox
 - 创建与聊天支持多图、只有图片的输入、剪贴板粘贴、预览和移除。输入持久保存在 IndexedDB；只有显式发送才把发送图交给所选模型。超限图片经确认后由本地 pica 缩放，原图单独留在本机。
 - 在创建或聊天输入框中可直接粘贴剪贴板图片；图片选择入口为带悬停提示的图标按钮。
 - 创建页与编辑页使用同款圆角输入框，可选已配置模型，不展示推理强度。Agent 在 SDK Worker 中使用文件工具修改草稿；中断后须显式恢复，不自动重发。
-- 聊天按 Codex 式时间线穿插回复、服务返回的公开思考摘要、工具调用、文件修改和完成状态；参数/结果可折叠展开，文件编辑可查看带增删计数的只读差异。新写入有事务级 before/after 证据，旧记录无差异时不伪造。实时接收参数不算执行完成，刷新/历史对话按事件恢复；凭据字段和加密 reasoning 不展示。
-- Composer 旁直接标明当前协议。旧服务不自动迁移；若显示 Chat Completions，点击该协议标签，在当前服务设置中改为 Responses、重新输入 Key 后保存，后续请求才会切换。已经发出的请求不会在中途改变协议。
+- 聊天按 Codex 式时间线穿插回复、服务返回的公开思考摘要、工具调用、文件修改和完成状态；参数/结果可折叠展开，文件编辑可查看带增删计数的只读差异。写入有事务级 before/after 证据，缺少证据时不伪造差异。实时接收参数不算执行完成，刷新/历史对话按事件恢复；凭据字段和加密 reasoning 不展示。
+- Composer 旁直接标明当前协议。Responses、Chat Completions 和 Anthropic 是当前支持的协议；点击协议标签可修改设置，重新输入 Key 后保存。已经发出的请求不会在中途改变协议。
 - 运行代码放在独立域 opaque iframe，文件与下载需要平台确认；应用数据与草稿测试数据隔离，计算超时或手动停止会终止独立 Worker。
 - 单应用 ZIP 默认不含使用数据；工作区备份包含项目、使用数据和待发输入，可选只读对话归档。恢复先检查，再确认创建新项目，不自动运行或发起模型请求。
 - 回收站支持名称确认后永久删除；设置提供存储用量、清理、清理重试、持久存储申请和本地诊断导出。
@@ -36,7 +36,7 @@ Chrome 实测：平台和运行域顶层页面准备后都能离线刷新，但�
 
 生产部署须分别托管平台和运行壳，配置 [.env.example](./.env.example) 中的 `VITE_APP_RUNTIME_URL`，并落实运行壳构建输出 `_headers` 的 CSP。不要把运行壳改成与平台同源。第三方许可证随生产构建输出。
 
-旧 UI 审阅原型仅在开发态 `/?prototype=1` 保留；旧 `?app=...` 入口也仅用于原型回归。它的 localStorage 演示记录不会迁为真实项目。开发态 `/__verification/runtime` 和确定性测试模型网关不进入生产构建。
+UI 审阅原型仅在开发态 `/?prototype=1` 显式启用；`app`/`edit` 参数只选择原型内的示例和视图。它的 localStorage 演示记录不会迁为真实项目。开发态 `/__verification/runtime` 和确定性测试模型网关不进入生产构建。应用尚未上线，不保留旧版本入口、API 别名或数据库迁移。
 
 ```sh
 pnpm --filter @flash/toolbox build
@@ -46,11 +46,11 @@ pnpm --filter @flash/toolbox exec playwright test -c playwright.offline.config.t
 pnpm check
 ```
 
-跨构建更新/升级专项可单独运行 `pnpm --filter @flash/toolbox test:upgrade`，也已纳入 `pnpm check`。它临时生成 A/B 两份生产构建，验证真实 Service Worker 更新、编辑页不强刷、输入提交和会话关闭，再以真实 V1 IndexedDB 连接验证旧页阻塞、迁移保留数据、`versionchange` 冻结和最后输入保存；本地模型夹具不发起付费请求。
+跨构建更新专项可单独运行 `pnpm --filter @flash/toolbox test:upgrade`，也已纳入 `pnpm check`。它临时生成 A/B 两份生产构建，验证真实 Service Worker 更新、编辑页不强刷、输入提交和会话关闭，以及 `versionchange` 冻结和最后输入保存；本地模型夹具不发起付费请求。
 
 WebKit 专项：安装 `pnpm exec playwright install webkit` 后运行 `pnpm --filter @flash/toolbox test:webkit`；构建平台与运行壳后运行 `pnpm --filter @flash/toolbox test:webkit:offline`。当前 macOS 14 的 Playwright WebKit 是冻结引擎，需要兼容的 1.61.1 驱动，因此锁定测试依赖版本。该专项不代表最新 Safari、真实 iPhone 或低内存实机验收；完整证据范围及剩余步骤见[验收矩阵](../../docs/toolbox-product/15-acceptance-matrix.md)。
 
-WebKit 临时会话现已通过字节后端保存文件和图片，并支持会话内刷新恢复；运行 `pnpm --filter @flash/toolbox test:webkit:private` 可复查生成/发布/备份、二进制 hash、多图与原图恢复。底层不直接写入 Blob，旧 Blob 记录仍兼容。关闭临时会话后的存储清理由浏览器决定，不保证跨私密会话保留数据；真实 Safari/iOS 私密窗口仍需实机验证。
+WebKit 临时会话现已通过字节后端保存文件和图片，并支持会话内刷新恢复；运行 `pnpm --filter @flash/toolbox test:webkit:private` 可复查生成/发布/备份、二进制 hash、多图与原图恢复。底层仅持久化 ArrayBuffer，读取时恢复领域 Blob，不接受旧 Blob 存储行。关闭临时会话后的存储清理由浏览器决定，不保证跨私密会话保留数据；真实 Safari/iOS 私密窗口仍需实机验证。
 
 运行壳离线准备在此冻结 WebKit 上仍未通过，离线失败断言没有跳过；不能据字节存储适配或平台缓存推断应用保证离线。
 

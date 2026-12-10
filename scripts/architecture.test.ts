@@ -56,3 +56,17 @@ it("allows existing public contracts and downward composition", () => {
     ),
   ).toBeUndefined();
 });
+it("rejects removed compatibility entry points", () => {
+  expect(dependencyViolation(
+    "packages/toolbox-core/src/projects/workspace.ts", "../storage",
+  )).toBeTruthy();
+  expect(dependencyViolation(
+    "apps/toolbox/src/product/CreatePage.tsx", "./Chat",
+  )).toBeTruthy();
+  expect(dependencyViolation(
+    "apps/toolbox/src/product/runtime/AppFrame.tsx", "@flash/toolbox-core/runtime",
+  )).toBeTruthy();
+  expect(dependencyViolation(
+    "packages/agent-loop-sdk/src/index.ts", "@flash/agent-loop/providers/openai",
+  )).toBeTruthy();
+});

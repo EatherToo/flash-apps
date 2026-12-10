@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
 import {
-  createOpenAIAdapter, createSession, openSession, createMemoryJournal,
+  OpenAIChatProvider, createSession, openSession, createMemoryJournal,
   imageFromBytes, jsonData, messageText
 } from '../packages/agent-loop-sdk/dist/index.js';
 
@@ -25,7 +25,7 @@ function createModel() {
   currentWire = wire;
   return {
     wire,
-    adapter: createOpenAIAdapter({
+    adapter: new OpenAIChatProvider({
       apiKey: () => apiKey, baseUrl,
       fetch: async (url, options) => {
         const started = Date.now();

@@ -11,7 +11,7 @@ import {
   textResponse,
   toolResponse,
 } from "@flash/agent-loop/testing";
-import { projectToolActivity } from "./tool-activity";
+import { projectToolActivity } from "./execution/tool-projection";
 
 const history = (events: PendingEvent[]): JournalEvent[] =>
   events.map((event, index) => ({

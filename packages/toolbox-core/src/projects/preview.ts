@@ -1,5 +1,5 @@
 import { POLICY_VERSION } from "@flash/toolbox-contracts";
-import type { ToolboxDatabase } from "../database";
+import type { ToolboxDatabase } from "../persistence/database";
 /** Imported reports remain quarantined; stale validated previews may still be displayed. */
 export async function resolveDraftPreview(
   db: ToolboxDatabase,

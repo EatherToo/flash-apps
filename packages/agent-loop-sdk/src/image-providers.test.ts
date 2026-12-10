@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createAnthropicAdapter, createOpenAIAdapter } from './providers.js';
+import { AnthropicProvider, OpenAIChatProvider } from './providers.js';
 import { runModelStep } from './model.js';
 import { imageFromBase64, imageFromUrl } from './images.js';
 import type { ModelRequest } from './contracts.js';
@@ -14,7 +14,7 @@ const request = (messages: unknown[]): ModelRequest => ({ model: 'vision-model',
 describe('native vision provider mapping', () => {
   it('sends ordered OpenAI image_url blocks, base64 data URLs and detail hints', async () => {
     let body: any;
-    const adapter = createOpenAIAdapter({ apiKey: () => 'key', fetch: async (_url, init) => { body = JSON.parse(String(init?.body)); return openAIReply(); } });
+    const adapter = new OpenAIChatProvider({ apiKey: () => 'key', fetch: async (_url, init) => { body = JSON.parse(String(init?.body)); return openAIReply(); } });
     await runModelStep(adapter, request([{ role: 'user', content: [{ type: 'text', text: 'before' }, inline(), { type: 'text', text: 'after' }, remote()] }]), { signal: new AbortController().signal });
     expect(body.messages[0].content).toEqual([
       { type: 'text', text: 'before' },
@@ -26,7 +26,7 @@ describe('native vision provider mapping', () => {
 
   it('sends native Anthropic base64 and URL image sources', async () => {
     let body: any;
-    const adapter = createAnthropicAdapter({ apiKey: () => 'key', fetch: async (_url, init) => { body = JSON.parse(String(init?.body)); return anthropicReply(); } });
+    const adapter = new AnthropicProvider({ apiKey: () => 'key', fetch: async (_url, init) => { body = JSON.parse(String(init?.body)); return anthropicReply(); } });
     await runModelStep(adapter, request([{ role: 'user', content: [{ type: 'text', text: 'describe' }, inline(), remote()] }]), { signal: new AbortController().signal });
     expect(body.messages[0].content).toEqual([
       { type: 'text', text: 'describe' },
@@ -37,8 +37,8 @@ describe('native vision provider mapping', () => {
 
   it('rejects image-disabled adapters before requesting credentials or opening HTTP', async () => {
     let keys = 0, calls = 0;
-    for (const factory of [createOpenAIAdapter, createAnthropicAdapter]) {
-      const adapter = factory({ supportsImages: false, apiKey: () => { keys++; return 'key'; }, fetch: async () => { calls++; return openAIReply(); } });
+    for (const Provider of [OpenAIChatProvider, AnthropicProvider]) {
+      const adapter = new Provider({ supportsImages: false, apiKey: () => { keys++; return 'key'; }, fetch: async () => { calls++; return openAIReply(); } });
       await expect(runModelStep(adapter, request([{ role: 'user', content: [inline()] }]), { signal: new AbortController().signal })).rejects.toThrow(/image|vision/i);
     }
     expect(keys).toBe(0);
@@ -47,7 +47,7 @@ describe('native vision provider mapping', () => {
 
   it('keeps OpenAI tool results adjacent and projects their images into a following user vision message', async () => {
     let body: any;
-    const adapter = createOpenAIAdapter({ apiKey: () => 'key', fetch: async (_url, init) => { body = JSON.parse(String(init?.body)); return openAIReply(); } });
+    const adapter = new OpenAIChatProvider({ apiKey: () => 'key', fetch: async (_url, init) => { body = JSON.parse(String(init?.body)); return openAIReply(); } });
     await runModelStep(adapter, request([
       { role: 'assistant', content: '', toolCalls: [
         { id: 'a', name: 'screenshot', arguments: { status: 'valid', value: {} } },
@@ -66,7 +66,7 @@ describe('native vision provider mapping', () => {
 
   it('maps Anthropic tool images inside tool_result and never stringifies image objects', async () => {
     let body: any;
-    const adapter = createAnthropicAdapter({ apiKey: () => 'key', fetch: async (_url, init) => { body = JSON.parse(String(init?.body)); return anthropicReply(); } });
+    const adapter = new AnthropicProvider({ apiKey: () => 'key', fetch: async (_url, init) => { body = JSON.parse(String(init?.body)); return anthropicReply(); } });
     await runModelStep(adapter, request([
       { role: 'assistant', content: '', toolCalls: [{ id: 'photo', name: 'screenshot', arguments: { status: 'valid', value: {} } }] },
       { role: 'tool', toolCallId: 'photo', content: [{ type: 'text', text: 'Screenshot' }, inline()] }

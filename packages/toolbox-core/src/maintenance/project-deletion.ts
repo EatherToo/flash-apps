@@ -4,7 +4,7 @@ import {
 } from "@flash/agent-loop/browser";
 import type { OwnershipProvider } from "@flash/agent-loop/browser";
 import { invariant } from "@flash/toolbox-contracts";
-import { ToolboxDatabase } from "../database";
+import { ToolboxDatabase } from "../persistence/database";
 
 const defaultDeleteJournal = (sessionId: string) =>
   deleteIndexedDBSession({ databaseName: "flash-agent-product", sessionId });

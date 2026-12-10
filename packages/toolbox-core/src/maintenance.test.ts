@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryOwnership } from "@flash/agent-loop/testing";
-import { ToolboxDatabase } from "./database";
+import { ToolboxDatabase } from "./persistence/database";
 import {
   createProject,
   acquireEditor,
@@ -10,14 +10,14 @@ import {
   makeBlob,
   createProductWorkspace,
   trashProject,
-} from "./storage";
-import type { EditorLease } from "./storage";
+} from "./index";
+import type { EditorLease } from "./projects/editor-lease";
 import {
   permanentlyDeleteProject,
   runDeletionJobs,
   garbageCollectBlobs,
   pruneCheckpoints,
-} from "./maintenance";
+} from "./index";
 let db: ToolboxDatabase, lease: EditorLease;
 const ownership = createMemoryOwnership();
 beforeEach(async () => {

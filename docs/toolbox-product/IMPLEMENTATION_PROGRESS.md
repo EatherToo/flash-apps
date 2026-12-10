@@ -348,3 +348,19 @@ UI 拆分 editor/chat/settings/runtime/infrastructure/platform，原型移入 pr
 ### Linux 缓存对照返回
 
 此前后台运行的官方 `mcr.microsoft.com/playwright:v1.61.1-noble` Linux/arm64 最小复现现已结束：**4 cases / 4 failed，退出码 1**。临时配置初次可读、刷新后丢失缓存，持久配置立即读回为空；两个 loopback 域名均复现，断网导航均失败。不能继续把现象仅归因于 macOS 冻结引擎；同版本驱动下的跨 OS 复现仍无法区分共同引擎/驱动与测试条件。详见 [16](16-webkit-cache-investigation.md) 的镜像 digest 和完整边界。该脚本无产品代码、模型凭据或付费调用；结果不替代实机或低内存验收，原离线失败断言保留。
+
+## 移除未上线应用的旧版兼容（2026-12-09）
+
+按用户要求，应用没有已上线版本或历史兼容承诺。`AGENTS.md` 明确只维护当前代码、API、数据库和文件格式；删除旧 Core 根目录和页面 re-export、SDK Provider 工厂与供应商子路径别名，所有调用方直接使用当前模块或公共入口。架构检查禁止重建或引用已删除入口。
+
+产品数据库合并为首版完整 schema（Dexie V1 / 原生版本 10），删除 V1→V4 迁移及旧库夹具；二进制只持久化 ArrayBuffer，对领域仍提供 Blob。旧 Blob 存储行明确拒绝，不自动迁移或清空本机数据。原型只通过 `?prototype=1` 显式启用，原型内链接和测试一并更新。当前支持的三种模型协议、发布历史、浏览器能力适配及正常 PWA 更新输入保护保留。
+
+TDD：完整首版 schema、拒绝 Blob 存储行的两个行为断言先失败后通过；禁止引用旧入口的架构断言先失败后通过。旧 Blob 浏览器测试替换为当前 schema 的字节写入、重新打开、读取和元数据重写验证；删除旧数据库迁移专项，保留跨构建更新和 `versionchange` 的四项输入/请求保护测试。文档已同步当前 API、schema 和路由，先前验收记录标明历史范围。
+
+完整 `pnpm check` 通过：**186 个实现文件 / 0 架构违规、307 项单元测试、45 项浏览器检查**（SDK 6、产品/原型/运行器/存储 33、生产离线/许可 2、更新保护 4），构建及类型检查通过。默认跳过 3 项付费模型和 1 项 WebKit 专属探针，没有将跳过项计作通过。未新增付费模型调用，未提交代码。WebKit 离线、真实移动设备和低内存实机的既有验收限制仍保留。
+
+补充验证：旧 `app` 参数不能单独进入原型的 Chrome 回归 **1 项通过**；最终架构、类型和 `git diff --check` 通过。WebKit 常规首次运行 **18 项通过、1 项失败**：失败发生在刷新后展开“检查应用”的“工具结果”时，Composer 拦截点击；当前 schema 字节读回和原生存储模式探针均通过。未修改样式或放宽点击断言。
+
+该失败项使用 `pnpm --filter @flash/toolbox exec playwright test -c playwright.webkit.config.ts tests/tool-steps.spec.ts --grep 'keeps failed validation' --trace on` 单独复跑 **1 项通过（5.7 秒）**。没有据此把首次完整专项记为全绿；点击遮挡为未稳定复现的验收限制。
+
+`pnpm --filter @flash/toolbox test:webkit:private` **3 项通过（13.1 秒）**：真实临时 context 中生成/发布/备份、字节精确读回及图片/原图刷新恢复均通过。本轮未重复运行已有失败的 WebKit 离线专项，也未进行真实手机或低内存实机验收。

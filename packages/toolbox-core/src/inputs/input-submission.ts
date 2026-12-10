@@ -1,6 +1,6 @@
 import { sha256, invariant } from "@flash/toolbox-contracts";
 import type { InputDraft } from "@flash/toolbox-contracts";
-import type { ToolboxDatabase } from "../database";
+import type { ToolboxDatabase } from "../persistence/database";
 import { saveInputDraft } from "./attachments";
 
 type InputValue = Omit<InputDraft, "id" | "updatedAt">;

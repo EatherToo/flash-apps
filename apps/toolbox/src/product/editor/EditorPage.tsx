@@ -33,9 +33,9 @@ import {
   loadEditorLayout,
   saveEditorLayout,
 } from "../infrastructure/preferences";
-import { Chat } from "../Chat";
+import { Chat } from "../chat/Chat";
 import { ConversationHistory } from "../ConversationHistory";
-import { AppFrame } from "../AppFrame";
+import { AppFrame } from "../runtime/AppFrame";
 import type { ShellContext } from "../Shell";
 
 export function Component() {

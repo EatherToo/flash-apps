@@ -47,7 +47,7 @@ export function App() {
   const navigate = (page: "wall" | "create") => {
     state.navigate(page);
     setMobileOpen(false);
-    history.replaceState(null, "", "/");
+    history.replaceState(null, "", "/?prototype=1");
   };
   const navigation = (
     <>
@@ -114,7 +114,7 @@ export function App() {
                   history.replaceState(
                     null,
                     "",
-                    `/?app=${encodeURIComponent(tool.id)}&edit=1`,
+                    `/?prototype=1&app=${encodeURIComponent(tool.id)}&edit=1`,
                   );
                 }}
               >
@@ -187,7 +187,7 @@ export function App() {
               {state.releases[state.selectedTool.id]?.length ? (
                 <a
                   className="button secondary small"
-                  href={`/?app=${encodeURIComponent(state.selectedTool.id)}`}
+                  href={`/?prototype=1&app=${encodeURIComponent(state.selectedTool.id)}`}
                   target="_blank"
                   rel="noopener noreferrer"
                 >
@@ -288,7 +288,7 @@ function Wall() {
             key={tool.id}
             className={`app-card app-${tool.preview}`}
             aria-label={`打开 ${tool.name}`}
-            href={`/?app=${encodeURIComponent(tool.id)}`}
+            href={`/?prototype=1&app=${encodeURIComponent(tool.id)}`}
             target="_blank"
             rel="noopener noreferrer"
           >

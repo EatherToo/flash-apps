@@ -7,15 +7,15 @@ import {
   readSnapshot,
   setDraftLibraries,
   storeArtifact,
+  compileArtifact,
+  mountRuntime,
+  approvedLibraries,
 } from "@flash/toolbox-core";
-import { compileArtifact } from "@flash/toolbox-core/artifact";
-import { mountRuntime } from "@flash/toolbox-core/runtime";
 import type { Artifact } from "@flash/toolbox-contracts";
-import { approvedLibraries } from "../../../../packages/toolbox-core/src/libraries";
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { AppFrame } from "../product/AppFrame";
+import { AppFrame } from "../product/runtime/AppFrame";
 
 export async function startRuntimeLab(root: HTMLElement) {
   root.innerHTML = "<h1>Runtime verification</h1>";

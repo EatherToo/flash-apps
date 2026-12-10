@@ -1,5 +1,12 @@
 import { expect, test } from "@playwright/test";
 
+test("app parameters alone open the product instead of the development prototype", async ({ page }) => {
+  await page.goto("/?app=csv&edit=1");
+  await expect(page.getByRole("heading", { name: "我的应用", exact: true })).toBeVisible();
+  await expect(page.locator(".prototype-label")).toHaveCount(0);
+  await expect(page.getByLabel("修改应用的想法")).toHaveCount(0);
+});
+
 test("clipboard images attach in creation and chat while text paste stays available", async ({
   page,
 }) => {
@@ -53,7 +60,7 @@ test("chat panel resizes, collapses and restores its width", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/?app=csv&edit=1");
+  await page.goto("/?prototype=1&app=csv&edit=1");
   const separator = page.getByRole("separator", { name: "调整聊天面板宽度" });
   await separator.waitFor();
   const initialWidth = Number(await separator.getAttribute("aria-valuenow"));
@@ -137,7 +144,7 @@ test("sidebar collapses and published applications open independently", async ({
 test("only publishing creates versions and restoring creates a draft", async ({
   page,
 }) => {
-  await page.goto("/?app=csv&edit=1");
+  await page.goto("/?prototype=1&app=csv&edit=1");
   await page.getByRole("tab", { name: "发布版本", exact: true }).click();
   await expect(page.locator(".version-item")).toHaveCount(3);
   await expect(page.getByRole("button", { name: "发布应用" })).toBeDisabled();
@@ -194,7 +201,7 @@ test("mobile standalone and editing layouts fit the viewport", async ({
     .getByRole("button", { name: "新建应用" })
     .click();
   await expect(page.getByLabel("创建应用的想法")).toBeVisible();
-  await page.goto("/?app=csv");
+  await page.goto("/?prototype=1&app=csv");
   await expect(page.getByRole("button", { name: "继续改进" })).toBeVisible();
   expect(
     await page.evaluate(

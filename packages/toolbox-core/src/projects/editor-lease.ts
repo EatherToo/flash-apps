@@ -1,7 +1,7 @@
 import { createWebLockOwnership } from "@flash/agent-loop/browser";
 import type { OwnershipProvider } from "@flash/agent-loop/browser";
 import { invariant } from "@flash/toolbox-contracts";
-import type { ToolboxDatabase } from "../database";
+import type { ToolboxDatabase } from "../persistence/database";
 
 export interface EditorLease {
   projectId: string;

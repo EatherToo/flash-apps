@@ -1,9 +1,9 @@
 import { invariant, sha256, ProductError } from "@flash/toolbox-contracts";
 import type { Artifact } from "@flash/toolbox-contracts";
-import { ToolboxDatabase } from "../database";
-import { CapabilityBroker } from "../broker";
-import { recordRuntimeLoaded } from "../publishing";
-import { FileCapabilitySession } from "../file-capabilities";
+import { ToolboxDatabase } from "../persistence/database";
+import { CapabilityBroker } from "./capability-broker";
+import { recordRuntimeLoaded } from "../projects/publishing";
+import { FileCapabilitySession } from "./file-session";
 import type { RuntimeMountOptions } from "./types";
 import { ComputationSession } from "./computation-session";
 export async function mountRuntime(

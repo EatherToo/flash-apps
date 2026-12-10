@@ -99,16 +99,16 @@ interface Artifact {
 | 同上 | publishOperations | id；指纹；最终 releaseId |
 | 同上 | runLinks | clientRequestId；sessionId；runId；checkpointId |
 | 同上 | appRecords / appOperations | 数据命名空间与版本；操作幂等键 |
-| 同上 | locks / migrations / settings | 数据写 epoch；迁移状态；用户偏好 |
+| 同上 | writers / settings | 数据写 epoch；用户偏好 |
 | `flash-agent-product` | SDK Journal stores | 直接复用 SDK Schema，不通过 Dexie 擅自升级 |
 
-产品库使用 Dexie 管理迁移和事务；SDK 库由 SDK 原生 IndexedDB 实现管理。两个数据库没有跨库 ACID，必须通过 `submissions`/`runLinks` 和恢复对账串联。
+产品库使用 Dexie 管理 schema 和事务，仅声明首版完整 schema，不维护历史迁移；SDK 库由 SDK 原生 IndexedDB 实现管理。两个数据库没有跨库 ACID，必须通过 `submissions`/`runLinks` 和恢复对账串联。
 
 产品库操作全部经 Dexie，页面通过 `dexie-react-hooks/useLiveQuery` 消费 Repository 查询。Dexie 能观察同源、其他标签页/Worker 经 Dexie 发生的修改，因此不再为产品表建立一套手写订阅、轮询和 Zustand 全库副本。SDK 原生 IDB 写入不在此观察范围，由 SDK snapshot/observe 提供会话事实。
 
-大附件及产物保留 Blob 领域 API，不用 Base64 长串常驻 localStorage。产品库 V4 起，新二进制记录的 `data` 实际以 ArrayBuffer 字节落盘，读取时由 Dexie hook 恢复 Blob；旧 V3 Blob 记录可直接读取，只在重写时转换，不批量重建数据库。内容寻址、MIME、大小和所有引用 ID 均不改变。
+大附件及产物使用 Blob 领域 API，不用 Base64 长串常驻 localStorage。产品库仅维护 Dexie V1（原生版本 10），二进制记录的 `data` 只以 ArrayBuffer 字节落盘，读取时由 Dexie hook 恢复 Blob；旧 Blob 存储行明确拒绝，不提供历史迁移。内容寻址、MIME、大小和所有引用 ID 均不改变。
 
-内容寻址采用 SHA-256，hash 仍在事务外预计算；事务内不等待网络、构建或外部请求。存储边界的本地 Blob→字节转换使用 Dexie `waitFor` 保持所属事务存活，以保证文件和引用一起提交或回滚，不自行实现 IDB keep-alive 循环。V4 的 Schema 升级会通知旧客户端关闭连接，防止旧代码把新字节记录误当 Blob。
+内容寻址采用 SHA-256，hash 仍在事务外预计算；事务内不等待网络、构建或外部请求。存储边界的本地 Blob→字节转换使用 Dexie `waitFor` 保持所属事务存活，以保证文件和引用一起提交或回滚，不自行实现 IDB keep-alive 循环。保留数据库连接的 `versionchange` 停写与输入 flush 保护。
 
 ## 4. Repository 与服务
 
@@ -136,7 +136,7 @@ interface PublishCommand {
 
 Repository 负责事实和事务；Service 负责锁、校验、状态转移和调用顺序。不得让 UI 直接 `put(release)` 或在 SDK 工具里 `project.currentReleaseId = ...`。
 
-接口用于明确业务边界，不意味着每张表都要一个 BaseRepository 子类。首版一个产品 Dexie 实例，按领域导出查询/命令函数即可；复用 Dexie 的 bulk、索引与迁移机制。
+接口用于明确业务边界，不意味着每张表都要一个 BaseRepository 子类。首版一个产品 Dexie 实例，按领域导出查询/命令函数即可；复用 Dexie 的 bulk、索引与事务机制。
 
 产品 Schema 以 Zod 4 为定义源，类型用 `z.infer`。本组 TS 片段是契约示意，实际实现不另手写一份不关联的接口树。向工具导出时使用 Draft 7 JSON Schema 子集，SDK 继续用已有 Ajv，不额外重写它的验证。
 
@@ -156,4 +156,4 @@ Repository 负责事实和事务；Service 负责锁、校验、状态转移和�
 - 永久删除需显式确认，包括项目发布、草稿、会话关联及应用数据。Journal 清理通过 SDK 支持的删除接口或新增明确维护接口，不手写其内部表。
 - 对共享 Blob 不做即刻级联删除。标记引用、可达性扫描、延迟清理，且发布/导出/运行持有中的资源有保护期。
 - 数据库事务遇到 `QuotaExceededError` 不删除未发布数据自动腾空间。保留内存输入，显示备份与清理入口。
-- 产品库每次升级有版本、迁移测试与失败回退策略，详见 [11](11-recovery-backup-and-offline.md)。
+- 应用尚未上线，只维护当前数据库和包格式；变更直接更新所有调用方与夹具，不维护旧数据迁移，也不自动清空本机数据。

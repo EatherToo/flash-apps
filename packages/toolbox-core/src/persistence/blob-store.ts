@@ -1,6 +1,6 @@
 import { sha256 } from "@flash/toolbox-contracts";
 import type { StoredBlob } from "@flash/toolbox-contracts";
-import type { ToolboxDatabase } from "../database";
+import type { ToolboxDatabase } from "./database";
 
 export function mimeForPath(path: string): string {
   if (path.endsWith(".html")) return "text/html";

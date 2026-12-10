@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { FileCapabilitySession } from "./file-capabilities";
+import { FileCapabilitySession } from "./runtime/file-session";
 describe("user-mediated file capabilities", () => {
   it("binds selected file handles to one instance and reads exact binary content", async () => {
     const picker = vi.fn(async () => [

@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { ToolboxDatabase } from "./database";
-import { prepareInputSubmission } from "./input-submission";
-import { createProjectFromInput } from "./storage";
+import { ToolboxDatabase, prepareInputSubmission, createProjectFromInput } from "./index";
 let db: ToolboxDatabase;
 beforeEach(() => {
   db = new ToolboxDatabase(`project-creation-${crypto.randomUUID()}`);

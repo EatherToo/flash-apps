@@ -204,7 +204,7 @@ Skills、MCP、NodeHost 已在前面强制交付，不属于本节可选优化�
 - 不分宿主的 MCP stdio 导入、全局 skills/MCP 连接状态。
 - 以最后 N 条消息压缩和丢弃不完整工具链的恢复逻辑。
 
-cwd / projectRoot 保留在 NodeHost 的公开配置，不塞回通用核心。保留旧 SDK 的 Node 使用形态，明确不承诺逐函数二进制/API 兼容；需要兼容时建立单独 Node facade。
+cwd / projectRoot 保留在 NodeHost 的公开配置，不塞回通用核心。NodeHost 直接提供当前 Node API；未上线阶段不维护旧 SDK facade 或逐函数二进制/API 兼容。
 
 ## 12. 首版范围锁定
 

@@ -11,7 +11,7 @@ if (import.meta.env.DEV && location.pathname === "/__verification/runtime") {
   );
 } else {
   const query = new URLSearchParams(location.search);
-  if (import.meta.env.DEV && (query.has("prototype") || query.has("app"))) {
+  if (import.meta.env.DEV && query.get("prototype") === "1") {
     void import("./prototype/App").then(({ App }) =>
       createRoot(document.getElementById("root")!).render(
         <StrictMode>

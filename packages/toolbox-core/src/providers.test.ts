@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ToolboxDatabase } from "./database";
+import { ToolboxDatabase } from "./persistence/database";
 import {
   CredentialVault,
   normalizeProviderUrl,
@@ -8,7 +8,7 @@ import {
   discoverModels,
   createConfiguredAdapter,
   connectProviderCatalog,
-} from "./providers";
+} from "./index";
 import type { ProviderConfig } from "@flash/toolbox-contracts";
 
 let db: ToolboxDatabase;

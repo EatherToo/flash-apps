@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { createPlatformUpdateGate, flushInputWriters } from "./platform-update";
+import { createPlatformUpdateGate, flushInputWriters } from "./platform/platform-update";
 
 it("never reloads on another tab's activation and waits for explicit local confirmation", async () => {
   const trace: string[] = [];

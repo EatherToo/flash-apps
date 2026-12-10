@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { Pencil } from "lucide-react";
 import { resolvePublished } from "@flash/toolbox-core";
-import { database, errorText } from "./services";
-import { AppFrame } from "./AppFrame";
+import { database } from "./infrastructure/app-context";
+import { errorText } from "./infrastructure/browser-utils";
+import { AppFrame } from "./runtime/AppFrame";
 export function Component() {
   const { projectId, releaseId } = useParams(),
     navigate = useNavigate(),

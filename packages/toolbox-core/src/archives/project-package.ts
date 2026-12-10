@@ -8,8 +8,8 @@ import type {
   Release,
   ValidationReport,
 } from "@flash/toolbox-contracts";
-import { ToolboxDatabase } from "../database";
-import type { AppRecord } from "../database";
+import { ToolboxDatabase } from "../persistence/database";
+import type { AppRecord } from "../persistence/records";
 import { packageSchema } from "./project-schema";
 import { readProjectArchive } from "./project-reader";
 import { validateProjectPackage } from "./project-validation";

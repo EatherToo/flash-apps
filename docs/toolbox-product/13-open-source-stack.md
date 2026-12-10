@@ -20,7 +20,7 @@
 
 | 功能 | 采用 | 直接复用的能力 | 产品只补充 |
 | --- | --- | --- | --- |
-| SPA 路由 | `react-router`，Data Mode | 嵌套路由、loader/action、错误边界、导航及阻塞 API | 项目加载、锁申请、旧 URL 兼容 |
+| SPA 路由 | `react-router`，Data Mode | 嵌套路由、loader/action、错误边界、导航及阻塞 API | 项目加载、锁申请、当前产品路由 |
 | 可访问基础组件 | 现有 Radix UI | Dialog、Select、Tooltip、菜单、焦点管理 | 当前视觉样式、具体按钮与内容 |
 | 聊天界面 | `@assistant-ui/react`，ExternalStoreRuntime | Thread/Message/Composer primitives、滚动、发送/取消 UI、附件生命周期接口、复制交互 | SDK 事件到消息的投影、产品 Run/附件适配 |
 | 聊天 Markdown | `@assistant-ui/react-markdown` | MarkdownTextPrimitive、流式文本显示与组件化渲染 | URL/图片来源限制、产品排版 |

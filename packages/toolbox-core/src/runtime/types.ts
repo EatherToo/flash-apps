@@ -1,5 +1,5 @@
 import type { Artifact } from "@flash/toolbox-contracts";
-import type { FileHost } from "../file-capabilities";
+import type { FileHost } from "./file-session";
 
 export type RuntimeEvent = {
   type:

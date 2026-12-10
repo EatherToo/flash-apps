@@ -49,7 +49,7 @@ interface ModelDescriptor {
 
 ## 3. 当前 SDK 与适配策略
 
-SDK 提供 `createOpenAIResponsesAdapter`（默认）、`createOpenAIAdapter`（Chat Completions）和 `createAnthropicAdapter`；产品按协议选择。Responses 使用 `/responses`、规范 input/function_call/function_call_output、`store:false`、encrypted reasoning 原生回放及 SSE 终态，不通过另一套 Agent Loop 接入。不能仅因为响应字段接近就声称支持任意兼容服务。
+SDK 提供 `OpenAIResponsesProvider`（默认）、`OpenAIChatProvider`（Chat Completions）和 `AnthropicProvider`；产品按协议实例化相应类。Responses 使用 `/responses`、规范 input/function_call/function_call_output、`store:false`、encrypted reasoning 原生回放及 SSE 终态，不通过另一套 Agent Loop 接入。不能仅因为响应字段接近就声称支持任意兼容服务。
 
 不为接入 assistant-ui 而加入第二套 AI SDK/模型循环；新增 Responses 适配复用 SDK SSE、规范事件与现有重试/压缩/工具执行边界。目录接口使用原生 fetch + AbortController；没有实际远端缓存需求前不引入一份 Query cache 镜像本地设置。
 

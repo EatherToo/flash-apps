@@ -1,7 +1,7 @@
 import {
-  createOpenAIAdapter,
-  createAnthropicAdapter,
-  createOpenAIResponsesAdapter,
+  OpenAIChatProvider,
+  AnthropicProvider,
+  OpenAIResponsesProvider,
 } from "@flash/agent-loop/providers";
 import { invariant } from "@flash/toolbox-contracts";
 import type { ProviderConfig } from "@flash/toolbox-contracts";
@@ -43,8 +43,8 @@ export function createConfiguredAdapter(
       )) as typeof fetch,
   };
   return provider.protocol === "openai-responses"
-    ? createOpenAIResponsesAdapter(options)
+    ? new OpenAIResponsesProvider(options)
     : provider.protocol === "openai"
-      ? createOpenAIAdapter(options)
-      : createAnthropicAdapter(options);
+      ? new OpenAIChatProvider(options)
+      : new AnthropicProvider(options);
 }

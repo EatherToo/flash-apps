@@ -11,7 +11,7 @@ import type {
   Release,
   ValidationReport,
 } from "@flash/toolbox-contracts";
-import { ToolboxDatabase } from "../database";
+import { ToolboxDatabase } from "../persistence/database";
 import { assertLease } from "./editor-lease";
 import type { EditorLease } from "./editor-lease";
 import { checkpointFrom, restoreCheckpoint } from "./checkpoints";

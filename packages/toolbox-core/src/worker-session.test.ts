@@ -10,11 +10,9 @@ import {
   createWorkerClient,
   installWorkerHost,
 } from "@flash/agent-loop/browser";
-import { ToolboxDatabase } from "./database";
-import { createProject, acquireEditor } from "./storage";
-import type { EditorLease } from "./storage";
-import { openProjectAgent } from "./agent";
-import { bindProductWorkerSession } from "./worker-session";
+import { ToolboxDatabase, createProject, acquireEditor, openProjectAgent } from "./index";
+import type { EditorLease } from "./projects/editor-lease";
+import { bindProductWorkerSession } from "./generation/worker-session-adapter";
 let db: ToolboxDatabase, lease: EditorLease;
 beforeEach(async () => {
   db = new ToolboxDatabase(`worker-session-${crypto.randomUUID()}`);

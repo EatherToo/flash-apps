@@ -17,8 +17,9 @@ import {
   trashProject,
   permanentlyDeleteProject,
 } from "@flash/toolbox-core";
-import { exportProjectBackup } from "./services";
-import { database, downloadBlob, errorText } from "./services";
+import { exportProjectBackup } from "./infrastructure/worker-clients";
+import { database } from "./infrastructure/app-context";
+import { downloadBlob, errorText } from "./infrastructure/browser-utils";
 import { useProductUI } from "./ui-state";
 export function LibraryPage() {
   const [query, setQuery] = useState(""),

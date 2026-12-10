@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { createInputWriter } from "./input-writer";
+import { createInputWriter } from "./inputs/input-writer";
 it("flushes the most recent input immediately and serializes a later flush", async () => {
   const values: string[] = [];
   let release!: () => void;

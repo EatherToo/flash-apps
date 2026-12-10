@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { modelErrorText, runFailureText } from "./model-errors";
+import { modelErrorText, runFailureText } from "./models/model-errors";
 it("explains a gateway's invalid Responses incomplete reason instead of exposing its validation dump", () => {
   const raw =
     "1 validation error for ResponseIncompleteEvent response.incomplete_details.reason Input should be 'max_output_tokens' or 'content_filter' [type=literal_error, input_value='length', input_type=str]";

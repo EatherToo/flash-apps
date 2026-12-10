@@ -51,7 +51,7 @@ interface SessionOptions {
 1. Session/Loop 显式提供窗口，或 Adapter 提供可信窗口元数据时启用自动模式。
 2. 不猜测所有模型都是固定的 128K/256K。
 3. 显式请求启用但没有窗口时，构造阶段报错。
-4. 未配置窗口的旧用法保持兼容，手动 compact 继续可用。
+4. 未配置窗口时不自动摘要；空闲时可手动 compact。
 5. `context: false` 禁用自动摘要；若 Adapter 有窗口，仍执行硬输入预算检查。
 6. 窗口、保留量、比例、估算器结果必须是有效有限数值；不能用 NaN/Infinity 绕过限制。
 
@@ -261,9 +261,9 @@ context.compaction.failed
 
 摘要失败保留旧上下文并停止当前 Run。不能记录失败摘要为成功，也不能继续发送超出硬预算的主请求。
 
-## 13. 手动 compact 的兼容
+## 13. 手动 compact
 
-继续保留 idle 时的 `session.compact()`：
+idle 时可调用 `session.compact()`：
 
 - 使用共享的完整组与多模态摘要构建器。
 - 不再用历史 JSON/Base64 字符数判断图片 token。

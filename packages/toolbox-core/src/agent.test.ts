@@ -8,15 +8,15 @@ import {
   toolResponse,
 } from "@flash/agent-loop/testing";
 import type { ModelAdapter, ModelEvent } from "@flash/agent-loop";
-import { ToolboxDatabase } from "./database";
+import { ToolboxDatabase } from "./persistence/database";
 import {
   acquireEditor,
   createProject,
   readSnapshot,
   snapshotText,
-} from "./storage";
-import type { EditorLease } from "./storage";
-import { openProjectAgent } from "./agent";
+} from "./index";
+import type { EditorLease } from "./projects/editor-lease";
+import { openProjectAgent } from "./generation/project-agent";
 
 let db: ToolboxDatabase, lease: EditorLease;
 let opened: Awaited<ReturnType<typeof openProjectAgent>> | undefined;

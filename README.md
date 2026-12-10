@@ -82,15 +82,15 @@ try {
 接入真实模型时替换 `model`：
 
 ```ts
-import { createOpenAIAdapter } from '@flash/agent-loop/providers';
+import { OpenAIChatProvider } from '@flash/agent-loop/providers';
 
-const model = createOpenAIAdapter({
+const model = new OpenAIChatProvider({
   apiKey: async () => credentialResolver(),
   baseUrl: 'https://your-provider.example/v1'
 });
 ```
 
-产品默认使用 Responses API，可从同一入口导入 `createOpenAIResponsesAdapter({apiKey:()=>key, baseUrl})`。它发送 `/responses`、`store:false` 和 `max_output_tokens`，支持图文、函数调用/结果、流式事件、用量及加密 reasoning 回放；原 `createOpenAIAdapter` 继续显式表示 Chat Completions，不改变已有 SDK 调用方协议。
+产品默认使用 Responses API，可从同一入口导入 `OpenAIResponsesProvider` 并用 `new OpenAIResponsesProvider({apiKey:()=>key, baseUrl})` 创建。它发送 `/responses`、`store:false` 和 `max_output_tokens`，支持图文、函数调用/结果、流式事件、用量及加密 reasoning 回放。`OpenAIChatProvider` 和 `AnthropicProvider` 分别实现当前支持的 Chat Completions 和 Anthropic 协议。应用尚未上线，只维护当前 API 和存储格式，不提供历史兼容入口或数据迁移。
 
 Node 可从宿主环境取 Key；浏览器需要允许 CORS 的服务或模型代理。Key 不应进入项目文件、模型工具参数或 Journal。
 
@@ -135,7 +135,7 @@ await session.start({ text: '检查截图', images: [await imageFromFile('/work/
 
 每张内联图片最多 4 MiB；每消息最多 10 张、合计 8 MiB；请求最多 20 张、已知解码字节合计 16 MiB。MIME 会与文件签名核对。模型/供应商自身仍可能有更严格限制。
 
-旧字符串消息继续兼容。读取混合内容时使用 `messageText(content)` / `messageImages(content)`。工具可返回 `{ outcome, content, images }`；Node 默认提供受项目路径限制的 `read_image`，MCP 图片/图片资源/prompt 图片会转换为原生视觉内容。
+消息内容支持文本字符串和图文数组。读取混合内容时使用 `messageText(content)` / `messageImages(content)`。工具可返回 `{ outcome, content, images }`；Node 默认提供受项目路径限制的 `read_image`，MCP 图片/图片资源/prompt 图片会转换为原生视觉内容。
 
 ## 自动上下文压缩
 
@@ -143,7 +143,7 @@ await session.start({ text: '检查截图', images: [await imageFromFile('/work/
 
 ```ts
 const session = await host.createSession({
-  model: createOpenAIAdapter({
+  model: new OpenAIChatProvider({
     apiKey: async () => credentialResolver(),
     contextWindowTokens: 128_000 // 示例值：必须按实际模型配置
   }),
@@ -162,7 +162,7 @@ const session = await host.createSession({
 
 自动摘要保护当前 Run 的目标、Steering 和最近完整工具组；图片历史通过原生视觉块送摘要。摘要计入 Run 的费用、总 Attempt 和辅助请求上限，原日志保留。无法安全缩减时返回 `context_limit`。
 
-未知窗口的旧用法继续兼容，不猜测窗口；显式启用但缺少窗口会报错。`context: false` 关闭自动摘要，已知窗口的硬预算仍执行。手动 `session.compact()` 继续可用。
+未配置窗口时不猜测窗口；显式启用但缺少窗口会报错。`context: false` 关闭自动摘要，已知窗口的硬预算仍执行。空闲时可调用 `session.compact()` 手动压缩。
 
 ## 权限与生命周期
 

@@ -1,13 +1,13 @@
 import { createWorkspaceTools, defineTool } from "@flash/agent-loop";
 import type { AgentTool } from "@flash/agent-loop";
 import { invariant } from "@flash/toolbox-contracts";
-import type { ToolboxDatabase } from "../database";
+import type { ToolboxDatabase } from "../persistence/database";
 import type { EditorLease } from "../projects/editor-lease";
 import { createProductWorkspace } from "../projects/workspace";
 import { readSnapshot } from "../projects/snapshots";
 import { prepareDraftArtifact } from "../compilation/prepare-draft";
-import type { Compiler } from "../artifact";
-import { approvedLibraries } from "../libraries";
+import type { Compiler } from "../compilation/compile-artifact";
+import { approvedLibraries } from "../compilation/approved-libraries";
 
 export async function createProductTools(
   db: ToolboxDatabase,

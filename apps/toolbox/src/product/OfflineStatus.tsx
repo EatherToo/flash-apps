@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "react-router";
 import { useLiveQuery } from "dexie-react-hooks";
-import { database, errorText } from "./services";
+import { database } from "./infrastructure/app-context";
+import { errorText } from "./infrastructure/browser-utils";
 import {
   checkOfflineResources,
   offlineSnapshot,

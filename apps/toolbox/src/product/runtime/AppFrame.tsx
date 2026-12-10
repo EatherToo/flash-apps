@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ToolboxDatabase } from "@flash/toolbox-core";
 import type { Artifact } from "@flash/toolbox-contracts";
-import { mountRuntime } from "@flash/toolbox-core/runtime";
+import { mountRuntime } from "@flash/toolbox-core";
 import { database } from "../infrastructure/app-context";
 import { runtimeUrl, errorText } from "../infrastructure/browser-utils";
 import { recordDiagnostic } from "@flash/toolbox-core";

@@ -1,8 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ToolboxDatabase } from "./database";
-import { createProject } from "./storage";
-import { AppDataService } from "./app-data";
+import { ToolboxDatabase, createProject, AppDataService } from "./index";
 
 let db: ToolboxDatabase, projectId: string;
 beforeEach(async () => {

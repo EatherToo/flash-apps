@@ -1,4 +1,4 @@
-import type { ToolboxDatabase } from "../database";
+import type { ToolboxDatabase } from "../persistence/database";
 
 /** All durable Blob roots, read inside the collector's existing transaction. */
 export const blobReferenceTables = (db: ToolboxDatabase) => [

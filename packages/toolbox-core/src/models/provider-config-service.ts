@@ -1,6 +1,6 @@
 import { invariant, providerConfigSchema } from "@flash/toolbox-contracts";
 import type { ProviderConfig } from "@flash/toolbox-contracts";
-import type { ToolboxDatabase } from "../database";
+import type { ToolboxDatabase } from "../persistence/database";
 import { CredentialVault } from "./credential-vault";
 import { normalizeProviderUrl } from "./endpoint-policy";
 import { discoverModelCatalog } from "./model-catalog";

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { wrap, releaseProxy } from "comlink";
 import type { BackupWorker } from "./workers/backup.worker";
-import { database, downloadBlob, errorText } from "./services";
+import { database } from "./infrastructure/app-context";
+import { downloadBlob, errorText } from "./infrastructure/browser-utils";
 import { useProductUI } from "./ui-state";
 
 export function WorkspaceBackup() {

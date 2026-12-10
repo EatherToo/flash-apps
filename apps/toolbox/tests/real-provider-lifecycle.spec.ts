@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 
 const modules = {
-  storage: `/@fs${fileURLToPath(new URL("../../../packages/toolbox-core/src/storage.ts", import.meta.url))}`,
+  storage: `/@fs${fileURLToPath(new URL("../../../packages/toolbox-core/src/index.ts", import.meta.url))}`,
   browser: `/@fs${fileURLToPath(new URL("../../../packages/agent-loop-sdk/dist/browser.js", import.meta.url))}`,
   sdk: `/@fs${fileURLToPath(new URL("../../../packages/agent-loop-sdk/dist/index.js", import.meta.url))}`,
 };
@@ -45,7 +45,7 @@ async function configure(page: Page, outputTokens: number) {
 async function seed(page: Page, longHistory: boolean) {
   return page.evaluate(
     async ({ modules, longHistory }) => {
-      const { database } = await import("/src/product/services.ts");
+      const { database } = await import("/src/product/infrastructure/app-context.ts");
       const { createProject } = await import(modules.storage);
       const { createIndexedDBJournal } = await import(modules.browser);
       const project = await createProject(database, {
@@ -111,7 +111,7 @@ async function seed(page: Page, longHistory: boolean) {
 async function state(page: Page, projectId: string) {
   return page.evaluate(
     async ({ modules, projectId }) => {
-      const { database } = await import("/src/product/services.ts");
+      const { database } = await import("/src/product/infrastructure/app-context.ts");
       const { createIndexedDBJournal } = await import(modules.browser);
       const { projectSession, messageText } = await import(modules.sdk);
       const project = await database.projects.get(projectId);

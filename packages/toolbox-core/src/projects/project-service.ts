@@ -7,7 +7,7 @@ import {
   textBytes,
 } from "@flash/toolbox-contracts";
 import type { Draft, Project, InputDraft } from "@flash/toolbox-contracts";
-import type { ToolboxDatabase } from "../database";
+import type { ToolboxDatabase } from "../persistence/database";
 import {
   immutableBlobs,
   makeBlob,

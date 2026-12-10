@@ -5,8 +5,9 @@ import { X } from "lucide-react";
 import { createIndexedDBJournal } from "@flash/agent-loop/browser";
 import { projectSession } from "@flash/agent-loop";
 import type { Message } from "@flash/agent-loop";
-import { database, errorText } from "./services";
-import { ReadOnlyConversation } from "./Chat";
+import { database } from "./infrastructure/app-context";
+import { errorText } from "./infrastructure/browser-utils";
+import { ReadOnlyConversation } from "./chat/Chat";
 import { projectToolActivity } from "@flash/toolbox-core";
 import { projectExecutionTimeline } from "@flash/toolbox-core";
 import type { ExecutionEntry } from "@flash/toolbox-core";
@@ -102,7 +103,7 @@ export function ConversationHistory({ projectId }: { projectId: string }) {
             {sessions.map((session) => (
               <option value={session.id} key={session.id}>
                 {new Date(session.createdAt).toLocaleString()} ·{" "}
-                {session.modelId || "旧会话"} · 上下文{" "}
+                {session.modelId} · 上下文{" "}
                 {session.contextEpoch + 1}
               </option>
             ))}

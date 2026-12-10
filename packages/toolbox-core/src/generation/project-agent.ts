@@ -8,7 +8,7 @@ import type {
 } from "@flash/agent-loop";
 import { createIndexedDBJournal } from "@flash/agent-loop/browser";
 import { invariant } from "@flash/toolbox-contracts";
-import { ToolboxDatabase } from "../database";
+import { ToolboxDatabase } from "../persistence/database";
 import { assertLease } from "../projects/editor-lease";
 import type { EditorLease } from "../projects/editor-lease";
 import { readSnapshot } from "../projects/snapshots";

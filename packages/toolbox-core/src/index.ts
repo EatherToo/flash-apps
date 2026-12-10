@@ -70,23 +70,33 @@ export {
   garbageCollectBlobs,
   pruneCheckpoints,
 } from "./maintenance/content-maintenance";
-export { createInputWriter } from "./input-writer";
-export { recordDiagnostic, exportDiagnostics } from "./diagnostics";
-export { resolveDraftPreview } from "./preview";
-export { createPlatformUpdateGate, flushInputWriters } from "./platform-update";
-export { resolveInstallSurface } from "./install-surface";
-export type { InstallSurface } from "./install-surface";
-export { hasReadableOfflineResources } from "./offline-readiness";
-export { modelErrorText, runFailureText } from "./model-errors";
+export { createInputWriter } from "./inputs/input-writer";
+export { recordDiagnostic, exportDiagnostics } from "./platform/diagnostics";
+export type { Diagnostic } from "./platform/diagnostics";
+export { resolveDraftPreview } from "./projects/preview";
+export {
+  createPlatformUpdateGate,
+  flushInputWriters,
+} from "./platform/platform-update";
+export { resolveInstallSurface } from "./platform/install-surface";
+export type { InstallSurface } from "./platform/install-surface";
+export { hasReadableOfflineResources } from "./platform/offline-readiness";
+export { modelErrorText, runFailureText } from "./models/model-errors";
 export {
   projectExecutionTimeline,
-  loadFileChangePreview,
-} from "./execution-timeline";
-export { projectStreamingTool } from "./execution-timeline";
-export type { StreamingTool } from "./execution-timeline";
-export type { ExecutionEntry, FileChangePreview } from "./execution-timeline";
-export { projectToolActivity } from "./tool-activity";
-export type { ToolActivity, ToolActivityStatus } from "./tool-activity";
+  projectStreamingTool,
+} from "./execution/timeline";
+export { loadFileChangePreview } from "./execution/file-changes";
+export type {
+  StreamingTool,
+  ExecutionEntry,
+  FileChangePreview,
+} from "./execution/types";
+export { projectToolActivity } from "./execution/tool-projection";
+export type {
+  ToolActivity,
+  ToolActivityStatus,
+} from "./execution/tool-projection";
 export {
   initialExecutionStream,
   reduceExecutionStream,
@@ -98,4 +108,19 @@ export type {
 export {
   prepareInputSubmission,
   acknowledgeInputSubmission,
-} from "./input-submission";
+} from "./inputs/input-submission";
+export { compileArtifact } from "./compilation/compile-artifact";
+export type { Compiler } from "./compilation/compile-artifact";
+export { resourceToken, resolveProjectPath } from "./compilation/paths";
+export { inspectJavascript } from "./compilation/javascript-policy";
+export { artifactContentHash } from "./compilation/artifact-integrity";
+export { approvedLibraries } from "./compilation/approved-libraries";
+export type { ApprovedLibrary } from "./compilation/approved-libraries";
+export { mountRuntime } from "./runtime/mount-runtime";
+export type { RuntimeEvent, RuntimeMountOptions } from "./runtime/types";
+export { exportProjectPackage } from "./archives/project-export";
+export { importProjectPackage } from "./archives/project-package";
+export {
+  exportWorkspaceBackup,
+  importWorkspaceBackup,
+} from "./archives/workspace-backup";

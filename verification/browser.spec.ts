@@ -34,7 +34,7 @@ test('real browser automatically summarizes image history using native OpenAI vi
     ] });
     await writer.close();
     const bodies: any[] = [];
-    const model = sdk.createOpenAIAdapter({
+    const model = new sdk.OpenAIChatProvider({
       contextWindowTokens: 2000, apiKey: () => 'fake-key',
       fetch: async (_url: unknown, init: RequestInit) => {
         bodies.push(JSON.parse(String(init.body)));

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { resolveInstallSurface } from "./install-surface";
+import { resolveInstallSurface } from "./platform/install-surface";
 
 it("treats an installed window as already installed", () => {
   expect(

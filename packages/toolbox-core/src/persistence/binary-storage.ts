@@ -1,9 +1,8 @@
-/** Dexie boundary for the V4 on-disk binary representation. */
+/** Dexie boundary for the on-disk binary representation. */
 import Dexie from "dexie";
 
 /** Keep Blob as the domain API, but never ask IndexedDB to serialize a new
- * Blob/File. WebKit ephemeral stores support bytes even when Blob writes fail.
- * Existing Blob rows remain readable and are converted only when rewritten. */
+ * Blob/File. WebKit ephemeral stores support bytes even when Blob writes fail. */
 export function installBinaryStorage(database: Dexie) {
   database.use({
     stack: "dbcore",
@@ -35,9 +34,9 @@ export function installBinaryStorage(database: Dexie) {
     }),
   });
   database.table("blobs").hook("reading", (value) => {
-    if (value?.data instanceof ArrayBuffer) {
-      return { ...value, data: new Blob([value.data], { type: value.mime }) };
-    }
-    return value;
+    if (value === undefined) return value;
+    if (!(value.data instanceof ArrayBuffer))
+      throw new Error("INVALID_BINARY_STORAGE: expected ArrayBuffer");
+    return { ...value, data: new Blob([value.data], { type: value.mime }) };
   });
 }

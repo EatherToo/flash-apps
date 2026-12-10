@@ -1,10 +1,10 @@
 import { BlobReader, BlobWriter, ZipReader, ZipWriter } from "@zip.js/zip.js";
 import { z, invariant, LIMITS, sha256 } from "@flash/toolbox-contracts";
 import type { InputDraft, Project } from "@flash/toolbox-contracts";
-import { ToolboxDatabase } from "../database";
+import { ToolboxDatabase } from "../persistence/database";
 import { exportProjectPackage } from "./project-export";
 import { importProjectPackage } from "./project-package";
-import { saveInputDraft } from "../attachments";
+import { saveInputDraft } from "../inputs/attachments";
 import { acquireEditor } from "../projects/editor-lease";
 import { archiveSchema, workspaceSchema as schema } from "./workspace-schema";
 import { contentParts, projectSession } from "@flash/agent-loop";

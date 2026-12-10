@@ -3,8 +3,8 @@ import { ToolboxDatabase } from "@flash/toolbox-core";
 import {
   exportWorkspaceBackup,
   importWorkspaceBackup,
-} from "@flash/toolbox-core/workspace-backup";
-import { exportProjectPackage } from "@flash/toolbox-core/backup";
+  exportProjectPackage,
+} from "@flash/toolbox-core";
 const jobs = new Map<string, AbortController>();
 const api = {
   async exportProject(

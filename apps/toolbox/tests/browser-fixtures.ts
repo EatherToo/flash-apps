@@ -3,7 +3,7 @@ import type { BrowserContext } from "@playwright/test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 
-/** Normal WebKit uses disposable disk profiles for legacy Blob/Service Worker
+/** Normal WebKit uses disposable disk profiles for native Blob/Service Worker
  * coverage. The explicit ephemeral project exercises the byte-backed product
  * without that workaround. Chromium retains its default context behavior. */
 export const test = base.extend<{ freshContext(): Promise<BrowserContext> }>({

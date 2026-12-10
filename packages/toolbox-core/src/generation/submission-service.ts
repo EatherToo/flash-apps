@@ -1,6 +1,6 @@
 import { imageFromBlob } from "@flash/agent-loop";
 import { invariant, sha256 } from "@flash/toolbox-contracts";
-import type { ToolboxDatabase } from "../database";
+import type { ToolboxDatabase } from "../persistence/database";
 import { assertLease } from "../projects/editor-lease";
 import type { EditorLease } from "../projects/editor-lease";
 import type { SubmitInput } from "./types";

@@ -40,7 +40,7 @@ UserInput 支持两种互斥形态：
 { content: readonly MessagePart[]; clientRequestId?: string }
 ```
 
-纯图片可使用 `{ images: [...] }`。`content` 不能与 `text` / `images` 同时指定，避免顺序歧义。文字旧 API 保持不变。
+纯图片可使用 `{ images: [...] }`。`content` 不能与 `text` / `images` 同时指定，避免顺序歧义。文本与图文数组均为当前 API 的输入形式。
 
 `ToolResult.content` 继续是文本，增加 `images?: readonly ImagePart[]`。Core 提交模型工具消息时合并为 text/image parts。
 

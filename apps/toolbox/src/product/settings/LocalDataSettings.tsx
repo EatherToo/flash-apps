@@ -177,7 +177,7 @@ export function LocalDataSettings({
           if (!file) return;
           try {
             const { importProjectPackage } = await import(
-              "@flash/toolbox-core/backup"
+              "@flash/toolbox-core"
             );
             await importProjectPackage(database, file);
             ui.notify("已导入为新草稿，请检查并发布。");

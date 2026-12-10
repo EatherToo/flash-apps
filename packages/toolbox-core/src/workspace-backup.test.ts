@@ -1,13 +1,11 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { ToolboxDatabase } from "./database";
-import { createProject } from "./storage";
-import { saveInputDraft } from "./attachments";
+import { ToolboxDatabase, createProject, saveInputDraft } from "./index";
 import { createMemoryOwnership } from "@flash/agent-loop/browser";
 import {
   exportWorkspaceBackup,
   importWorkspaceBackup,
-} from "./workspace-backup";
+} from "./archives/workspace-backup";
 
 let source: ToolboxDatabase, target: ToolboxDatabase;
 beforeEach(() => {

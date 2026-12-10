@@ -1,6 +1,6 @@
 import { test, expect } from "./browser-fixtures";
 import { fileURLToPath } from "node:url";
-const storage = `/@fs${fileURLToPath(new URL("../../../packages/toolbox-core/src/storage.ts", import.meta.url))}`;
+const storage = `/@fs${fileURLToPath(new URL("../../../packages/toolbox-core/src/index.ts", import.meta.url))}`;
 test.beforeEach(async ({ browserName }, testInfo) => {
   test.skip(
     browserName === "webkit" && !testInfo.project.metadata.webkitEphemeral,
@@ -14,7 +14,7 @@ test("ephemeral binary content keeps exact bytes and immutable hashes across ref
 }) => {
   await page.goto("/");
   const id = await page.evaluate(async (storage) => {
-    const { database } = await import("/src/product/services.ts");
+    const { database } = await import("/src/product/infrastructure/app-context.ts");
     const { makeBlob } = await import(storage);
     const content = await makeBlob(
       new Blob([new Uint8Array([0, 255, 128, 10, 0, 42])], {
@@ -26,7 +26,7 @@ test("ephemeral binary content keeps exact bytes and immutable hashes across ref
   }, storage);
   await page.reload();
   const restored = await page.evaluate(async (id) => {
-    const { database } = await import("/src/product/services.ts");
+    const { database } = await import("/src/product/infrastructure/app-context.ts");
     const content = await database.blobs.get(id);
     const bytes = new Uint8Array(await content.data.arrayBuffer());
     const hash = Array.from(
@@ -102,13 +102,13 @@ test("ephemeral image and separately retained original survive composer refresh"
   await expect
     .poll(() =>
       page.evaluate(async () => {
-        const { database } = await import("/src/product/services.ts");
+        const { database } = await import("/src/product/infrastructure/app-context.ts");
         return (await database.inputDrafts.get("new"))?.attachments.length ?? 0;
       }),
     )
     .toBe(2);
   const before = await page.evaluate(async () => {
-    const { database } = await import("/src/product/services.ts");
+    const { database } = await import("/src/product/infrastructure/app-context.ts");
     const input = await database.inputDrafts.get("new");
     return input.attachments.map(
       (image: { blobId: string; originalBlobId?: string }) => ({
@@ -135,7 +135,7 @@ test("ephemeral image and separately retained original survive composer refresh"
     page.getByRole("dialog").getByAltText("原图：large.png"),
   ).toBeVisible();
   const after = await page.evaluate(async () => {
-    const { database } = await import("/src/product/services.ts");
+    const { database } = await import("/src/product/infrastructure/app-context.ts");
     const input = await database.inputDrafts.get("new");
     const rows = await new Promise<Array<{ data: unknown }>>((resolve) => {
       const request = database

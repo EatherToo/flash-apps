@@ -30,21 +30,6 @@ for (const name of ["a", "b"]) {
     build: { outDir: builds[name], emptyOutDir: true },
   });
 }
-await build({
-  root,
-  configFile: false,
-  logLevel: "error",
-  build: {
-    target: "esnext",
-    outDir: join(directory, "legacy"),
-    emptyOutDir: true,
-    lib: {
-      entry: join(root, "tests/legacy-database.ts"),
-      formats: ["es"],
-      fileName: () => "legacy.js",
-    },
-  },
-});
 let current = "a",
   requests = 0,
   active = 0,
@@ -84,18 +69,6 @@ const server = createServer(async (req, res) => {
   if (path === "/__upgrade/state") {
     res.setHeader("Content-Type", "application/json");
     res.end(JSON.stringify({ build: current, requests, active, aborted }));
-    return;
-  }
-  if (path === "/__upgrade/legacy") {
-    res.setHeader("Content-Type", "text/html; charset=utf-8");
-    res.end(
-      '<!doctype html><html><head><meta charset="utf-8"></head><body>Old database tab<script type="module" src="/__upgrade/legacy.js"></script></body></html>',
-    );
-    return;
-  }
-  if (path === "/__upgrade/legacy.js") {
-    res.setHeader("Content-Type", "text/javascript");
-    res.end(await readFile(join(directory, "legacy/legacy.js")));
     return;
   }
   if (path === "/v1/chat/completions" && req.method === "POST") {

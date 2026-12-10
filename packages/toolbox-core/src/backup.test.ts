@@ -1,10 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BlobReader, BlobWriter, ZipReader, ZipWriter } from "@zip.js/zip.js";
-import { ToolboxDatabase } from "./database";
-import { createProject, readSnapshot, snapshotText } from "./storage";
-import { AppDataService } from "./app-data";
-import { exportProjectPackage, importProjectPackage } from "./backup";
+import { ToolboxDatabase, createProject, readSnapshot, snapshotText, AppDataService, exportProjectPackage, importProjectPackage } from "./index";
 
 let source: ToolboxDatabase, target: ToolboxDatabase;
 beforeEach(() => {

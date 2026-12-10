@@ -1,7 +1,7 @@
 import { useNavigate } from "react-router";
 import { createProjectFromInput } from "@flash/toolbox-core";
-import { Chat } from "./Chat";
-import { database } from "./services";
+import { Chat } from "./chat/Chat";
+import { database } from "./infrastructure/app-context";
 import { useModelSelection } from "./models/useModelSelection";
 export function Component() {
   const navigate = useNavigate();
