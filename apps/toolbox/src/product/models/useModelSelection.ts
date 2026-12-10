@@ -10,7 +10,7 @@ export function useModelSelection() {
   );
   const selection =
     selections.find(
-      (item) => `${item.provider.id}:${item.model.id}` === selected,
-    ) ?? selections[0];
+      (item) => item.provider.id === selected?.providerId && item.model.id === selected.modelId,
+    ) ?? (selected === null ? selections[0] : undefined);
   return { providers, selections, selection };
 }

@@ -29,7 +29,7 @@ const request = (
   payload: unknown,
   capability = "appData.read",
 ) => ({
-  protocol: 1,
+  protocol: 2,
   instanceId,
   requestId: crypto.randomUUID(),
   capability,

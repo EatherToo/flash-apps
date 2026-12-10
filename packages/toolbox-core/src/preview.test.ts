@@ -15,7 +15,7 @@ it("keeps the last validated preview while excluding quarantined imported artifa
     manifest: {},
     buildProfile: "test",
     dependencyLock: [],
-    runtimeProtocolVersion: 1,
+    runtimeProtocolVersion: 2,
     html: "",
     css: "",
     javascript: "",

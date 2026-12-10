@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { Pencil } from "lucide-react";
-import { resolvePublished } from "@flash/toolbox-core";
+import { resolvePublished, recordProjectOpened, mergeRepairPrompt, saveInputDraft } from "@flash/toolbox-core";
+import type { RepairContext } from "@flash/toolbox-contracts";
+import { RepairReview } from "./editor/RepairReview";
+import { useProductUI } from "./ui-state";
 import { database } from "./infrastructure/app-context";
 import { errorText } from "./infrastructure/browser-utils";
 import { AppFrame } from "./runtime/AppFrame";
@@ -11,15 +14,13 @@ export function Component() {
     [loaded, setLoaded] =
       useState<Awaited<ReturnType<typeof resolvePublished>>>(),
     [failure, setFailure] = useState("");
+  const [problem, setProblem] = useState<RepairContext>();
   useEffect(() => {
     let cancelled = false;
     void resolvePublished(database, projectId!, releaseId)
       .then((value) => {
         if (!cancelled) {
           setLoaded(value);
-          void database.projects.update(value.project.id, {
-            lastOpenedAt: Date.now(),
-          });
         }
       })
       .catch((error) => {
@@ -62,7 +63,18 @@ export function Component() {
           继续改进
         </button>
       </header>
+      {problem && <RepairReview problem={problem} sourceHash={artifact.sourceHash} label="继续改进并查看错误" onConfirm={async (value) => {
+        const composer = await database.inputDrafts.get(`composer:${project.id}`);
+        const id = `repair:${crypto.randomUUID()}`;
+        await saveInputDraft(database, {
+          id, projectId: project.id, text: mergeRepairPrompt(composer?.text ?? "", value),
+          attachments: composer?.attachments ?? [], providerId: "", modelId: "", updatedAt: Date.now(),
+        });
+        navigate(`/projects/${project.id}/edit?repairInput=${encodeURIComponent(id)}`);
+      }} />}
       <AppFrame
+        onProblem={setProblem}
+        onLoaded={releaseId ? undefined : () => { void recordProjectOpened(database, { projectId: project.id, releaseId: release.id, openedAt: Date.now() }).catch(() => useProductUI.getState().notify("应用已加载，但最近使用时间未能保存。")); }}
         artifact={artifact}
         namespace={
           releaseId

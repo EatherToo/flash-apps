@@ -52,12 +52,12 @@ export function Settings() {
     if (initializedSelection.current || !providers.length) return;
     initializedSelection.current = true;
     const selected = providers.find((provider) =>
-      ui.selected.startsWith(`${provider.id}:`),
+      ui.selected?.providerId === provider.id,
     );
     if (!selected) return;
     const model =
       selected.models.find(
-        (model) => `${selected.id}:${model.id}` === ui.selected,
+        (model) => selected.id === ui.selected?.providerId && model.id === ui.selected.modelId,
       ) ?? selected.models[0]!;
     setProviderId(selected.id);
     setDiscovered(selected.models.map((model) => model.id));
@@ -102,7 +102,7 @@ export function Settings() {
           ) ??
           provider.models.find((model) => model.tools) ??
           provider.models[0]!;
-        ui.setSelected(`${id}:${selected.id}`);
+        ui.setSelected({ providerId: id, modelId: selected.id });
         ui.setSettingsOpen(false);
         ui.notify(
           `已连接服务，自动填充 ${provider.models.length} 个模型。Key 仅在当前页面内存中保留。`,
@@ -136,7 +136,7 @@ export function Settings() {
         },
         values.apiKey,
       );
-      ui.setSelected(`${id}:${model.id}`);
+      ui.setSelected({ providerId: id, modelId: model.id });
       ui.setSettingsOpen(false);
       ui.notify("模型服务已保存。Key 仅在当前页面内存中保留。");
       form.setValue("apiKey", "");

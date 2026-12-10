@@ -137,6 +137,13 @@ describe("product agent SDK integration", () => {
     expect(
       (await readSnapshot(db, lease.projectId)).draft.generationState,
     ).toBe("idle");
+    const checkpoint = (await db.checkpoints.toArray()).find((row) => row.reason === "before_run");
+    expect(checkpoint).toMatchObject({ reason: "before_run", runId: run.id, contextEpoch: initial.draft.contextEpoch });
+    const finished = await readSnapshot(db, lease.projectId);
+    expect((await db.settings.get(`turn:${lease.projectId}:latest`))?.value).toMatchObject({
+      version: 1, runId: run.id, beforeCheckpointId: checkpoint!.id, terminalStatus: "completed",
+      afterContentHash: finished.draft.contentHash, afterRevision: finished.draft.revision,
+    });
   });
   it("retries a committed client intent without another model call or checkpoint", async () => {
     const model = createScriptedModel([textResponse("Done")]);

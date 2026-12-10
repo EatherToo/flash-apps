@@ -8,6 +8,7 @@ export default defineConfig(base, {
     "tool-steps.spec.ts",
     "product.spec.ts",
     "webkit-storage.spec.ts",
+    "improvements.spec.ts",
   ],
   // OS clipboard permissions are Chromium-specific; this is not an iOS
   // clipboard or physical-device substitute.

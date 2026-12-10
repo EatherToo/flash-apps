@@ -1,4 +1,5 @@
 import type { Artifact } from "@flash/toolbox-contracts";
+import type { SelectionContext } from "@flash/toolbox-contracts";
 import type { FileHost } from "./file-session";
 
 export type RuntimeEvent = {
@@ -22,4 +23,7 @@ export interface RuntimeMountOptions {
   pickFiles?: FileHost["pick"];
   downloadFile?: FileHost["download"];
   computeTimeoutMs?: number;
+  onSelection?: (selection: SelectionContext) => void;
+  onSelectionCancelled?: () => void;
+  onEscape?: () => void;
 }

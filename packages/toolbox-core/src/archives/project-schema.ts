@@ -42,15 +42,18 @@ const draftSchema = z.strictObject({
   lastCheckpointId: id.optional(),
   updatedAt: timestamp,
 });
-const cpSchema = z.strictObject({
+const cpBaseSchema = z.strictObject({
   id,
   projectId: id,
   files: z.array(ref).max(LIMITS.files),
   contentHash: hash,
   dependencyLock: libraries,
   createdAt: timestamp,
-  reason: z.enum(["before_run", "before_restore", "published", "manual"]),
 });
+const cpSchema = z.discriminatedUnion("reason", [
+  cpBaseSchema.extend({ reason: z.literal("before_run"), runId: z.string().min(1).max(200), contextEpoch: z.number().int().nonnegative() }),
+  cpBaseSchema.extend({ reason: z.enum(["before_restore", "published", "manual"]) }),
+]);
 const artifactSchema = z.strictObject({
   id,
   projectId: id,
@@ -59,7 +62,7 @@ const artifactSchema = z.strictObject({
   manifest: manifestSchema,
   buildProfile: z.string().max(100),
   dependencyLock: libraries,
-  runtimeProtocolVersion: z.literal(1),
+  runtimeProtocolVersion: z.literal(2),
   html: z.string(),
   css: z.string(),
   javascript: z.string(),

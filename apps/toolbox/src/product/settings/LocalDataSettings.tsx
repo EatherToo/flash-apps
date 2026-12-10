@@ -16,6 +16,7 @@ import {
 import { useProductUI } from "../ui-state";
 import { WorkspaceBackup } from "../WorkspaceBackup";
 import { InstallOffer } from "../platform/InstallOffer";
+import { forgetProviderCredentials } from "../infrastructure/worker-clients";
 
 export function LocalDataSettings({
   providers,
@@ -157,13 +158,16 @@ export function LocalDataSettings({
       </button>
       <button
         className="button secondary small"
-        onClick={() => {
-          credentials.clear();
-          ui.notify("已清除当前页面的模型凭据。");
+        onClick={async () => {
+          try {
+            for (const provider of providers) await forgetProviderCredentials(provider.id);
+            credentials.clear();
+            ui.notify("已停止并关闭本页相关连接，忘记本页 Key。");
+          } catch (error) { onError(errorText(error)); }
         }}
       >
         <Trash2 size={14} />
-        忘记 API Key
+        停止并忘记 API Key
       </button>
       <input
         ref={upload}
@@ -195,7 +199,7 @@ export function LocalDataSettings({
             title="删除服务配置"
             aria-label={`删除服务 ${provider.name}`}
             onClick={async () => {
-              credentials.clear(provider.id);
+              await forgetProviderCredentials(provider.id);
               await database.providers.delete(provider.id);
             }}
           >

@@ -43,7 +43,7 @@ export async function pruneCheckpoints(
   );
   return db.transaction(
     "rw",
-    [db.projects, db.drafts, db.releases, db.checkpoints],
+    [db.projects, db.drafts, db.releases, db.checkpoints, db.settings],
     async () => {
       const project = await db.projects.get(projectId);
       if (!project) return 0;
@@ -62,6 +62,16 @@ export async function pruneCheckpoints(
       const pinned = new Set(
         releases.map((release) => release.sourceCheckpointId),
       );
+      for (const row of await db.settings.toArray()) {
+        if (row.id === `turn:${projectId}:latest`) {
+          const id = (row.value as { beforeCheckpointId?: string })?.beforeCheckpointId;
+          if (id) pinned.add(id);
+        }
+        if (row.id.startsWith(`turn-restore:${projectId}:`)) {
+          const id = (row.value as { checkpointId?: string })?.checkpointId;
+          if (id) pinned.add(id);
+        }
+      }
       const recent = checkpoints
         .filter((cp) => !pinned.has(cp.id))
         .slice(0, keep);

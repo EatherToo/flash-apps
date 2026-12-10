@@ -186,7 +186,7 @@ test("a page whose database receives versionchange stops accepting writes withou
     .fill("升级事件前最后输入，尚未等待防抖");
   await other.evaluate(async () => {
     await new Promise<void>((resolve, reject) => {
-      const request = indexedDB.open("flash-toolbox", 20);
+      const request = indexedDB.open("flash-toolbox", 30);
       request.onupgradeneeded = () =>
         request
           .transaction!.objectStore("settings")
@@ -232,7 +232,7 @@ test("versionchange cancels an active SDK request without reloading or losing un
     .fill("数据库升级不能丢失这条未发送需求");
   await other.evaluate(async () => {
     await new Promise<void>((resolve, reject) => {
-      const request = indexedDB.open("flash-toolbox", 20);
+      const request = indexedDB.open("flash-toolbox", 30);
       request.onsuccess = () => {
         request.result.close();
         resolve();

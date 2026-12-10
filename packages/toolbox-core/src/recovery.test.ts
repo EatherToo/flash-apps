@@ -75,7 +75,7 @@ describe("explicit interrupted-draft recovery", () => {
     expect(await db.releases.count()).toBe(0);
   });
   it("restores the run's starting checkpoint and retains a recovery checkpoint", async () => {
-    const cp = await saveCheckpoint(db, lease, "before_run"),
+    const cp = await saveCheckpoint(db, lease, { reason: "before_run", runId: "test-run" }),
       workspace = createProductWorkspace(db, lease);
     await workspace.applyChanges({
       operationId: "change",

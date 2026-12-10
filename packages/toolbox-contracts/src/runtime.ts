@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { capabilitySchema } from "./manifest";
 export const runtimeRequestSchema = z.strictObject({
-  protocol: z.literal(1),
+  protocol: z.literal(2),
   instanceId: z.string().uuid(),
   requestId: z.string().min(1).max(100),
   capability: capabilitySchema,
@@ -20,7 +20,7 @@ export const runtimeRequestSchema = z.strictObject({
 });
 export type RuntimeRequest = z.infer<typeof runtimeRequestSchema>;
 export interface RuntimeReply {
-  protocol: 1;
+  protocol: 2;
   requestId: string;
   ok: boolean;
   value?: unknown;

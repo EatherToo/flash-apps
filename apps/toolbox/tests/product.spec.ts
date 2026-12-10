@@ -180,6 +180,9 @@ test("keeps unsent input if credentials were lost on refresh", async ({
   await page.reload();
   await page.getByLabel("创建应用的想法").fill("不要丢失我的需求");
   await page.getByRole("button", { name: "创建应用", exact: true }).click();
+  const unlock = page.getByRole("dialog", { name: "输入 Key 后可发送" });
+  await expect(unlock.getByLabel("解锁服务的 API Key")).toBeVisible();
+  await unlock.getByRole("button", { name: "取消", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("API Key");
   await expect(page.getByLabel("创建应用的想法")).toHaveValue(
     "不要丢失我的需求",

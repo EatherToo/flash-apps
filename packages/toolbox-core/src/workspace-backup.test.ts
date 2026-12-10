@@ -36,7 +36,7 @@ it("restores all projects, app data and unsent inputs as new inert records witho
     updatedAt: 1,
   });
   await source.settings.put({ id: "credential", value: "must-never-export" });
-  const backup = await exportWorkspaceBackup(source);
+  const { blob: backup } = await exportWorkspaceBackup(source);
   const result = await importWorkspaceBackup(target, backup);
   expect(result.projects).toHaveLength(2);
   expect(result.inputs).toBe(1);
@@ -48,7 +48,7 @@ it("restores all projects, app data and unsent inputs as new inert records witho
   });
   expect(inputs[0]!.projectId).not.toBe(project.id);
   expect(result.projects.every((p) => !p.currentReleaseId)).toBe(true);
-  expect(await target.settings.count()).toBe(0);
+  expect((await target.settings.toArray()).every((row) => row.id.startsWith("backup:change:"))).toBe(true);
   expect(await target.submissions.count()).toBe(0);
 });
 
@@ -65,7 +65,7 @@ it("does not expose partial imports when a later project is corrupt", async () =
     files: { "index.html": "<p>two</p>" },
   });
   const reader = new ZipReader(
-    new BlobReader(await exportWorkspaceBackup(source)),
+    new BlobReader((await exportWorkspaceBackup(source)).blob),
     { useWebWorkers: false },
   );
   const writer = new ZipWriter(new BlobWriter(), { useWebWorkers: false });
@@ -103,7 +103,7 @@ it("optionally preserves conversation text as a read-only archive without live s
       },
     ],
   });
-  const backup = await exportWorkspaceBackup(source, {
+  const { blob: backup } = await exportWorkspaceBackup(source, {
     includeConversations: true,
     ownership: createMemoryOwnership(),
   });
@@ -125,7 +125,7 @@ it("bounds cumulative nested project expansion before committing", async () => {
     files: { "large.txt": "a".repeat(4096) },
   });
   await expect(
-    importWorkspaceBackup(target, await exportWorkspaceBackup(source), {
+    importWorkspaceBackup(target, (await exportWorkspaceBackup(source)).blob, {
       maxUnpackedBytes: 1024,
     }),
   ).rejects.toThrow();
@@ -181,7 +181,7 @@ it("backs up unsent inputs without turning completed requests into pending draft
   });
   const result = await importWorkspaceBackup(
     target,
-    await exportWorkspaceBackup(source),
+    (await exportWorkspaceBackup(source)).blob,
   );
   expect(result.inputs).toBe(2);
   expect(

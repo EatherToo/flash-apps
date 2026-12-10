@@ -59,9 +59,13 @@ Core 仅通过 `@flash/toolbox-core` 公共入口导出，包内直接引用所�
 - 服务默认 OpenAI Responses API；Responses、Chat Completions 和 Anthropic 均为当前支持的协议，实际协议由所选配置决定。
 - API Key 只保存在当前页面/Worker 的内存中；不进入数据库、Journal、代码、日志或报告。凭据绑定端点；禁止 Cookie 和重定向转发。
 - 当前产品默认单模型请求 5 分钟、整次运行 10 分钟；本地固定目标代理 5 分半钟。保持原有覆盖顺序，不能借整理修改限额。
-- 产品数据库仅声明首版完整 schema（Dexie V1，原生版本 10），没有历史迁移。二进制持久化只接受 ArrayBuffer，对领域暴露 Blob；旧 Blob 存储行不受支持。
+- 产品数据库仅声明当前完整 schema（Dexie V2，原生版本 20），版本门阻止不符合目标契约的客户端写入，没有历史迁移。二进制持久化只接受 ArrayBuffer，对领域暴露 Blob；旧 Blob 存储行不受支持。
 - 草稿写入保持 CAS、幂等收据、Blob 和文件指针的原子性。租约使用 owner/epoch fencing。
 - 只有用户显式发布创建版本；恢复历史只改变草稿；对话生成不发布。
+- 发布就绪由 Core `projects/publish-readiness.ts` 纯投影统一判定；页面不另写 canPublish。报告、运行加载证据必须匹配当前源码、策略和构建配置；发布事务仍重新查询、CAS 和 fencing，UI 预检查不是发布凭证。
+- 运行壳与产物只支持 runtime protocol 2；SDK Worker RPC 只支持 version 2。预览 AppData 必须绑定 active data generation，写事务与 settings 指针共同 fencing；正式数据不由复制/重置修改。
+- `before_run` 检查点必须关联真实 runId/contextEpoch；按轮撤销只接受完整结算证据，恢复收据引用的检查点不得裁剪。队列取回使用 SDK 唯一队列的带 requestId 原子取消结果，不另建执行队列。
+- 备份水位由 persistence 的 Dexie dbcore 边界与业务变更在同一原生事务提交，仅包含 ID/随机 token；领域事实仍在原表。导出覆盖范围取自编码前的固定快照，下载发起后才保存导出记录，不把生成文件宣称为已落盘。
 - 输入先持久化身份再发起执行；失败不能丢输入，刷新不能自动重新收费或重做未知副作用。
 - 执行展示只使用真实事件。公开思考摘要可以展示；加密 reasoning 只做原生回放，不解密、不展示，也不伪造内部思考。
 - 流式工具参数是提案，不能标为已执行。文件差异必须来自该操作的 before/after 引用及 Hash；缺证据时明确说明。

@@ -43,7 +43,7 @@ export function bindProductWorkerSession(
     respond: (id, answer) => session.respond(id, answer),
     start: async (input) => agent.start(await storedInput(input)),
     enqueue: async (input) => agent.enqueue(await storedInput(input)),
-    cancelInput: (queueId) => agent.cancelQueued(queueId),
+    cancelInput: (queueId, requestId) => agent.cancelQueued(queueId, requestId),
     resumeQueue: () => agent.resumeQueue(),
     waitForIdle: () => agent.waitForIdle(),
     async close() {

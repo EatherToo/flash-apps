@@ -46,7 +46,7 @@ test("current database stores bytes and restores Blob contents after reopening",
     { databaseModule, storageModule },
   );
   expect(evidence).toEqual({
-    version: 10,
+    version: 20,
     id: true,
     text: "browser file",
     beforeBytes: true,

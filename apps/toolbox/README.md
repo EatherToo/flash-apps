@@ -14,6 +14,7 @@ pnpm dev:toolbox
 
 主要行为：
 
+- [17 项交互改进](../../docs/toolbox-product/improvements/IMPLEMENTATION.md)已实现：发布就绪说明、按轮撤销/找回、错误审阅后加入需求、预览尺寸/展开、置顶/排序/菜单、副本、测试数据世代、Key 快速解锁、模型搜索、截图标注/位置选取、创建示例、移动预览提示、图片队列取回、备份记录/提醒和发布建议/成功入口。
 - 首页应用墙，点击卡片在新标签页打开独立应用。
 - 侧栏可收起，“新建应用”进入独立创建界面。
 - 独立应用仅显示应用内容与“继续改进”，点击后进入对话编辑。
@@ -37,6 +38,8 @@ Chrome 实测：平台和运行域顶层页面准备后都能离线刷新，但�
 生产部署须分别托管平台和运行壳，配置 [.env.example](./.env.example) 中的 `VITE_APP_RUNTIME_URL`，并落实运行壳构建输出 `_headers` 的 CSP。不要把运行壳改成与平台同源。第三方许可证随生产构建输出。
 
 UI 审阅原型仅在开发态 `/?prototype=1` 显式启用；`app`/`edit` 参数只选择原型内的示例和视图。它的 localStorage 演示记录不会迁为真实项目。开发态 `/__verification/runtime` 和确定性测试模型网关不进入生产构建。应用尚未上线，不保留旧版本入口、API 别名或数据库迁移。
+
+当前统一目标为数据库 V2/native20、运行协议 2、SDK Worker RPC 2；旧预览 namespace、运行协议和取消 API 不再受支持。开发期数据不自动迁移，也不自动清空。
 
 ```sh
 pnpm --filter @flash/toolbox build

@@ -21,15 +21,16 @@ export function createConfiguredAdapter(
     "请选择已确认支持工具调用的模型。",
   );
   const baseUrl = normalizeProviderUrl(provider.baseUrl);
-  vault.get(provider.id, baseUrl);
+  const key = vault.get(provider.id, baseUrl);
+  const generation = vault.generation(provider.id);
   const fetchWithBoundary = boundFetch(baseUrl, fetcher);
   const options = {
     baseUrl,
-    apiKey: () => vault.get(provider.id, baseUrl),
+    apiKey: () => key,
     supportsImages: descriptor.images,
     contextWindowTokens: descriptor.contextWindowTokens,
-    fetch: ((input, init) =>
-      fetchWithBoundary(
+    fetch: (async (input, init) => {
+      const response = await fetchWithBoundary(
         input,
         provider.protocol === "anthropic"
           ? {
@@ -40,7 +41,10 @@ export function createConfiguredAdapter(
               },
             }
           : init,
-      )) as typeof fetch,
+      );
+      if (response.status === 401 || response.status === 403) vault.reject(provider.id, baseUrl, generation);
+      return response;
+    }) as typeof fetch,
   };
   return provider.protocol === "openai-responses"
     ? new OpenAIResponsesProvider(options)

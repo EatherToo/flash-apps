@@ -42,14 +42,27 @@ export interface DraftFile {
   path: string;
   blobId: string;
 }
-export interface Checkpoint {
+interface CheckpointData {
   id: string;
   projectId: string;
   files: Array<{ path: string; blobId: string }>;
   contentHash: string;
   dependencyLock: LibraryLock[];
   createdAt: number;
-  reason: "before_run" | "before_restore" | "published" | "manual";
+}
+export type Checkpoint = CheckpointData & (
+  | { reason: "before_run"; runId: string; contextEpoch: number }
+  | { reason: "before_restore" | "published" | "manual" }
+);
+export interface TurnEvidence {
+  version: 1;
+  projectId: string;
+  runId: string;
+  contextEpoch: number;
+  beforeCheckpointId: string;
+  afterContentHash?: string;
+  afterRevision?: string;
+  terminalStatus?: "completed" | "stopped" | "failed" | "cancelled" | "interrupted";
 }
 export interface ValidationReport {
   id: string;
@@ -69,7 +82,7 @@ export interface Artifact {
   manifest: AppManifest;
   buildProfile: string;
   dependencyLock: LibraryLock[];
-  runtimeProtocolVersion: 1;
+  runtimeProtocolVersion: 2;
   // Prepared by the trusted compiler; no source code executes during preparation.
   html: string;
   css: string;

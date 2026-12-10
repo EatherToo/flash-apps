@@ -1,4 +1,34 @@
 import type { Layout } from "react-resizable-panels";
+import type { LibraryView } from "@flash/toolbox-contracts";
+
+export type PreviewMode = "auto" | "phone" | "tablet" | "desktop";
+export function loadPreviewMode(): PreviewMode {
+  try {
+    const value = JSON.parse(localStorage.getItem("flash:preview-layout") ?? "null");
+    if (value?.version === 1 && ["auto", "phone", "tablet", "desktop"].includes(value.mode)) return value.mode;
+  } catch {}
+  return "auto";
+}
+export function savePreviewMode(mode: PreviewMode) {
+  try { localStorage.setItem("flash:preview-layout", JSON.stringify({ version: 1, mode })); } catch {}
+}
+export function loadLibraryView(): LibraryView {
+  let sort: LibraryView["sort"] = "modified";
+  try {
+    const value = JSON.parse(localStorage.getItem("flash:library-sort") ?? "null");
+    if (value?.version === 1 && ["modified", "used", "name"].includes(value.sort)) sort = value.sort;
+  } catch {}
+  try {
+    const value = JSON.parse(sessionStorage.getItem("flash:library-view") ?? "null");
+    if (value?.version === 1 && typeof value.query === "string" && ["all", "draft", "trash"].includes(value.filter) &&
+      ["modified", "used", "name"].includes(value.sort)) return { query: value.query.slice(0, 500), filter: value.filter, sort: value.sort };
+  } catch {}
+  return { query: "", filter: "all", sort };
+}
+export function saveLibraryView(view: LibraryView) {
+  try { sessionStorage.setItem("flash:library-view", JSON.stringify({ version: 1, ...view })); } catch {}
+  try { localStorage.setItem("flash:library-sort", JSON.stringify({ version: 1, sort: view.sort })); } catch {}
+}
 
 export const preferences = {
   sidebarCollapsed: {
@@ -7,8 +37,17 @@ export const preferences = {
       localStorage.setItem("flash:sidebar-collapsed", String(value)),
   },
   selectedModel: {
-    read: () => localStorage.getItem("flash:last-model") ?? "",
-    write: (value: string) => localStorage.setItem("flash:last-model", value),
+    read: (): { providerId: string; modelId: string } | null => {
+      try {
+        const value = JSON.parse(localStorage.getItem("flash:model-selection") ?? "null");
+        if (value?.version === 1 && typeof value.providerId === "string" && typeof value.modelId === "string")
+          return { providerId: value.providerId, modelId: value.modelId };
+      } catch {}
+      return null;
+    },
+    write: (value: { providerId: string; modelId: string } | null) => {
+      try { localStorage.setItem("flash:model-selection", JSON.stringify(value ? { version: 1, ...value } : null)); } catch {}
+    },
   },
 };
 export function loadEditorLayout(): Layout | undefined {

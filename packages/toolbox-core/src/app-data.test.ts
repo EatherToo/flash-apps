@@ -23,8 +23,9 @@ function data(
 }
 describe("app-scoped data capabilities", () => {
   it("keeps published, draft and other project namespaces separate", async () => {
+    await db.settings.put({ id: `preview-data:${projectId}:0`, value: { version: 1, namespace: `preview:${projectId}:0:data:test`, generationId: "test" } });
     const published = data(),
-      preview = data(`preview:${projectId}:0`);
+      preview = data(`preview:${projectId}:0:data:test`);
     await published.set({
       key: "account",
       value: { balance: 10 },

@@ -20,6 +20,7 @@ export type {
   StoredBlob,
   DraftFile,
   Checkpoint,
+  TurnEvidence,
   ValidationReport,
   Artifact,
   Release,
@@ -29,3 +30,14 @@ export { providerConfigSchema } from "./models";
 export type { ProviderConfig, ModelDescriptor } from "./models";
 export { runtimeRequestSchema } from "./runtime";
 export type { RuntimeRequest, RuntimeReply } from "./runtime";
+export type { DuplicateProjectCommand, LibraryView } from "./library";
+export type { RepairContext } from "./repair";
+export type { PreviewDataState } from "./preview-data";
+export { editorSelectionSchema } from "./editor-selection";
+export type { SelectionContext } from "./editor-selection";
+export type { WorkspaceBackupCoverage, WorkspaceBackupResult } from "./backup";
+export type {
+  PublishBlockerCode,
+  PublishBlocker,
+  PublishReadiness,
+} from "./publish-readiness";

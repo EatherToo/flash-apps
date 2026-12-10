@@ -11,7 +11,7 @@ const manifest = {
   entry: "index.html",
   script: "main.js",
   stylesheet: "style.css",
-  runtimeProtocolVersion: 1,
+  runtimeProtocolVersion: 2,
   capabilities: [],
   dataSchemaVersion: 1,
 };

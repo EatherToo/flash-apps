@@ -182,6 +182,10 @@ export interface AgentTool<Input = JsonValue> extends ToolDeclaration {
   assertBinding?: (() => Promise<void>) | undefined;
   execute(input: Input, context: ToolContext): Promise<ToolResult>;
 }
+export type CancelInputResult =
+  | { outcome: "withdrawn"; queueId: string }
+  | { outcome: "already-started"; runId: string }
+  | { outcome: "not-found" };
 export type UserInput = (
   | { text: string; images?: readonly ImagePart[]; content?: never }
   | { images: readonly ImagePart[]; text?: string; content?: never }

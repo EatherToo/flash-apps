@@ -1,0 +1,53 @@
+import "fake-indexeddb/auto";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { createMemoryOwnership } from "@flash/agent-loop/browser";
+import { ToolboxDatabase } from "../persistence/database";
+import { createProject } from "./project-service";
+import { duplicateProject, projectLibrary, recordProjectOpened, setProjectPinned } from "./library-actions";
+import { trashProject } from "./project-service";
+import { permanentlyDeleteProject } from "../maintenance/project-deletion";
+import { garbageCollectBlobs } from "../maintenance/content-maintenance";
+
+let db: ToolboxDatabase;
+beforeEach(() => { db = new ToolboxDatabase(`library-${crypto.randomUUID()}`); });
+afterEach(async () => { await db.delete(); });
+it("copies a fixed draft with independent identity, shared immutable content and an idempotent receipt", async () => {
+  const source = await createProject(db, { name: "Source", files: { "main.js": "hello" } });
+  const draft = (await db.drafts.get(source.draftId))!;
+  const command = { operationId: "copy", sourceProjectId: source.id, source: { kind: "draft" as const, expectedRevision: draft.revision }, name: "Copy" };
+  const copy = await duplicateProject(db, command);
+  expect(copy.id).not.toBe(source.id);
+  expect(copy.currentReleaseId).toBeUndefined();
+  expect(copy.nextReleaseNumber).toBe(1);
+  expect((await db.drafts.get(copy.draftId))?.contentHash).toBe(draft.contentHash);
+  expect(await db.blobs.count()).toBe(1);
+  expect(await duplicateProject(db, command)).toEqual(copy);
+  await expect(duplicateProject(db, { ...command, name: "other" })).rejects.toMatchObject({ code: "OPERATION_CONFLICT" });
+  await expect(duplicateProject(db, { ...command, operationId: "stale", source: { kind: "draft", expectedRevision: "old" } })).rejects.toMatchObject({ code: "REVISION_CONFLICT" });
+  await trashProject(db, source.id);
+  await permanentlyDeleteProject(db, source.id, { confirmationName: source.name, ownership: createMemoryOwnership(), deleteJournal: async () => {} });
+  await garbageCollectBlobs(db, { olderThanMs: 0 });
+  const file = (await db.draftFiles.where("draftId").equals(copy.draftId).toArray())[0]!;
+  expect(await (await db.blobs.get(file.blobId))!.data.text()).toBe("hello");
+});
+it("pins matching projects only and sorts usage and ties deterministically", async () => {
+  const a = await createProject(db, { name: "Alpha" });
+  const b = await createProject(db, { name: "Beta" });
+  await Promise.all([setProjectPinned(db, a.id, true), setProjectPinned(db, b.id, true)]);
+  const settings = await db.settings.where("id").startsWith("library:project:").toArray();
+  expect(settings).toHaveLength(2);
+  expect(projectLibrary([a, b], settings, { query: "Alpha", filter: "all", sort: "used" }).map((p) => p.id)).toEqual([a.id]);
+  expect(projectLibrary([{ ...a, lastOpenedAt: 10 }, { ...b, lastOpenedAt: 20 }], [], { query: "", filter: "all", sort: "used" }).map((p) => p.id)).toEqual([b.id, a.id]);
+  await db.projects.update(a.id, { deletedAt: Date.now() });
+  await expect(setProjectPinned(db, a.id, true)).rejects.toThrow();
+});
+it("records only a current release and never moves usage time backwards or modification time", async () => {
+  const project = await createProject(db, { name: "Usage" });
+  await db.releases.put({ id: "r", projectId: project.id } as never);
+  await recordProjectOpened(db, { projectId: project.id, releaseId: "r", openedAt: 100 });
+  expect((await db.projects.get(project.id))?.lastOpenedAt).toBeUndefined();
+  await db.projects.update(project.id, { currentReleaseId: "r" });
+  await recordProjectOpened(db, { projectId: project.id, releaseId: "r", openedAt: 100 });
+  await recordProjectOpened(db, { projectId: project.id, releaseId: "r", openedAt: 50 });
+  expect(await db.projects.get(project.id)).toMatchObject({ lastOpenedAt: 100, updatedAt: project.updatedAt });
+});

@@ -1,6 +1,7 @@
 import { database } from "./app-context";
 import { useProductUI } from "../ui-state";
 import { flushAllInputDrafts } from "../input-persistence";
+import { settlePageResources } from "../page-resources";
 
 let initialized = false;
 export function initializeDatabaseLifecycle() {
@@ -15,23 +16,20 @@ export function initializeDatabaseLifecycle() {
   });
   database.on("versionchange", () => {
     useProductUI.getState().setDatabaseOutdated(true);
-    // Keep the connection until pending composer writes settle.
-    void flushAllInputDrafts().then(
-      () => {
-        database.close();
-        useProductUI
-          .getState()
-          .notify("另一页面正在升级本机数据，此页已停止读写。请刷新后继续。");
-      },
-      () => {
-        database.close();
-        useProductUI
-          .getState()
-          .notify(
-            "此页已停止读写，但最后输入未能保存。请先保留输入内容，再刷新。",
-          );
-      },
-    );
+    // Keep the connection until input flush, Worker teardown and lease release
+    // have all settled. Editor subscriptions register cleanup synchronously.
+    void (async () => {
+      const [input, resources] = await Promise.allSettled([
+        flushAllInputDrafts(),
+        settlePageResources(),
+      ]);
+      database.close();
+      useProductUI.getState().notify(input.status === "rejected"
+        ? "此页已停止读写，但最后输入未能保存。请先保留输入内容，再刷新。"
+        : resources.status === "rejected"
+          ? "此页已停止读写，但生成连接未能完整清理。请刷新后检查已保存的运行状态。"
+          : "另一页面正在升级本机数据，此页已停止读写。请刷新后继续。");
+    })();
     return false;
   });
 }

@@ -1,12 +1,14 @@
 import type { Plugin } from "vite";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { createSandboxDocument } from "@flash/agent-loop/browser";
 import type { IncomingMessage, ServerResponse } from "node:http";
 const source = readFileSync(
   new URL("../src/bootstrap.js", import.meta.url),
   "utf8",
 );
+const bootstrapFile = fileURLToPath(new URL("../src/bootstrap.js", import.meta.url));
 const hash = createHash("sha256").update(source).digest("base64");
 export const runtimeCsp = `default-src 'none'; script-src 'sha256-${hash}' blob:; style-src 'unsafe-inline'; img-src blob: data:; font-src blob:; worker-src blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'`;
 const computeHtml = createSandboxDocument();
@@ -36,7 +38,11 @@ const serveCompute = (
 export function runtimeShellPlugin(): Plugin {
   return {
     name: "trusted-runtime-bootstrap",
+    handleHotUpdate(context) {
+      if (context.file === bootstrapFile) { void context.server.restart(); return []; }
+    },
     configureServer(server) {
+      server.watcher.add(bootstrapFile);
       server.middlewares.use((req, res, next) => {
         if (req.url?.split("?")[0] === "/offline.html") {
           res.setHeader("Content-Type", "text/html; charset=utf-8");

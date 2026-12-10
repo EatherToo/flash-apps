@@ -138,6 +138,15 @@ export async function permanentlyDeleteProject(
         await db.runtimeChecks.bulkDelete(artifactIds);
         await db.inputDrafts.where("projectId").equals(projectId).delete();
         await db.settings.delete(`input-submission:composer:${projectId}`);
+        await db.settings.delete(`library:project:${projectId}`);
+        await db.settings.where("id").startsWith(`preview-data:${projectId}:`).delete();
+        await db.settings.where("id").startsWith(`turn:${projectId}:`).delete();
+        await db.settings.where("id").startsWith(`turn-restore:${projectId}:`).delete();
+        await db.settings.delete(`turn-redo:${projectId}`);
+        await db.settings.where("id").startsWith(`withdraw-intent:${projectId}:`).delete();
+        await db.settings.delete(`backup:project:last-export:${projectId}`);
+        await db.settings.filter((row) => row.id.startsWith("project-copy:") &&
+          (row.value as { targetProjectId?: string })?.targetProjectId === projectId).delete();
         for (const input of submissions) {
           const stored = await db.inputDrafts.get(input.id);
           if (stored?.projectId === projectId)

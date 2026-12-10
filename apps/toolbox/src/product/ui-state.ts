@@ -3,13 +3,13 @@ import { preferences } from "./infrastructure/preferences";
 interface Preferences {
   collapsed: boolean;
   settingsOpen: boolean;
-  selected: string;
+  selected: { providerId: string; modelId: string } | null;
   toast: string | null;
   databaseOutdated: boolean;
   setDatabaseOutdated(value: boolean): void;
   setCollapsed(value: boolean): void;
   setSettingsOpen(value: boolean): void;
-  setSelected(value: string): void;
+  setSelected(value: { providerId: string; modelId: string } | null): void;
   notify(text: string | null): void;
 }
 export const useProductUI = create<Preferences>((set) => ({

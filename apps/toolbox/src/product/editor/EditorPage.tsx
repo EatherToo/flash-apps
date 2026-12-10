@@ -17,10 +17,15 @@ import {
   PanelLeftOpen,
 } from "lucide-react";
 import {
-  publish,
   restoreRelease,
-  saveInputDraft,
   recoverProjectDraft,
+  projectPublishReadiness,
+  createRepairContext,
+  ensurePreviewData,
+  beginInputWithdrawal,
+  completeInputWithdrawal,
+  markInputWithdrawalSent,
+  cancelPreparedInputWithdrawal,
 } from "@flash/toolbox-core";
 import type { PublishCommand } from "@flash/toolbox-core";
 import { database } from "../infrastructure/app-context";
@@ -37,6 +42,22 @@ import { Chat } from "../chat/Chat";
 import { ConversationHistory } from "../ConversationHistory";
 import { AppFrame } from "../runtime/AppFrame";
 import type { ShellContext } from "../Shell";
+import type { PublishBlockerCode } from "@flash/toolbox-contracts";
+import { PublishReadinessNotice } from "./PublishReadinessNotice";
+import { PreviewToolbar } from "./PreviewToolbar";
+import { PreviewViewport } from "./PreviewViewport";
+import { useMobileEditorPane } from "./useMobileEditorPane";
+import { loadPreviewMode, savePreviewMode } from "../infrastructure/preferences";
+import { PublishSuccessNotice } from "./PublishSuccessNotice";
+import type { Release } from "@flash/toolbox-contracts";
+import type { RepairContext } from "@flash/toolbox-contracts";
+import { RepairReview } from "./RepairReview";
+import { PreviewDataControls } from "./PreviewDataControls";
+import { TurnActions } from "./TurnActions";
+import { PublishDialog } from "./PublishDialog";
+import { inputWriters } from "../input-persistence";
+import type { SelectionContext } from "@flash/toolbox-contracts";
+import type { WithdrawalIntent } from "@flash/toolbox-core";
 
 export function Component() {
   const { projectId } = useParams();
@@ -57,6 +78,12 @@ function EditorContent() {
     loaded,
     fileCount,
     current,
+    report,
+    inputs,
+    recoveryInputs,
+    queried,
+    previewData,
+    withdrawals,
   } = useEditorData(projectId!);
   const { selections, selection } = useModelSelection();
   const [failure, setFailure] = useState("");
@@ -86,13 +113,19 @@ function EditorContent() {
     selections,
     onError: setFailure,
   });
-  const [pane, setPane] = useState("preview"),
-    [tab, setTab] = useState("preview"),
+  const { pane, setPane, unseenPreview } = useMobileEditorPane(projectId!, queried, previewArtifact, draft?.contentHash, loaded, search.has("submission") || search.has("repairInput"));
+  const [tab, setTab] = useState("preview"),
     [chatCollapsed, setChatCollapsed] = useState(false);
+  const [previewMode, setPreviewMode] = useState(loadPreviewMode);
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    if (!expanded) return;
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") setExpanded(false); };
+    addEventListener("keydown", escape);
+    return () => removeEventListener("keydown", escape);
+  }, [expanded]);
   const [intent, setIntent] = useState<PublishCommand | null>(null),
-    [summary, setSummary] = useState(""),
-    [restoring, setRestoring] = useState<string | null>(null),
-    [composerEpoch, setComposerEpoch] = useState(0);
+    [restoring, setRestoring] = useState<string | null>(null);
   const [recoveryAction, setRecoveryAction] = useState<
     "keep" | "restore" | null
   >(null);
@@ -107,6 +140,55 @@ function EditorContent() {
   const panel = usePanelRef();
   const [savedLayout] = useState(loadEditorLayout);
   const initialSent = useRef(false);
+  const initialSubmission = useRef(search.get("submission"));
+  useEffect(() => {
+    if (!search.has("submission")) return;
+    // Consume navigation intent on entry, before any asynchronous creation.
+    // A reload or return must restore saved input, never replay this intent.
+    setSearch((params) => {
+      params.delete("submission");
+      return params;
+    }, { replace: true });
+  }, [search, setSearch]);
+  const editorRoot = useRef<HTMLElement>(null);
+  const [publishing, setPublishing] = useState(false);
+  const [published, setPublished] = useState<Release>();
+  const [previewReload, setPreviewReload] = useState(0);
+  const [runtimeFailure, setRuntimeFailure] = useState({ artifactId: "", message: "" });
+  const [problem, setProblem] = useState<RepairContext>();
+  const [repairIntent, setRepairIntent] = useState<RepairContext>();
+  const [switchingData, setSwitchingData] = useState(false);
+  const [withdrawnInput, setWithdrawnInput] = useState<string>();
+  const [selecting, setSelecting] = useState(false);
+  const [selectedTarget, setSelectedTarget] = useState<SelectionContext>();
+  const [textIntent, setTextIntent] = useState<{ id: string; text: string }>();
+  const completeWithdrawal = async (intent: WithdrawalIntent) => {
+    if (!lease) throw new Error("尚未取得编辑权。");
+    const source = await database.submissions.get(intent.submissionId);
+    if (!source) throw new Error("来源需求不存在。");
+    const conn = await ensureConnection(source.providerId, source.modelId);
+    await markInputWithdrawalSent(database, lease, intent.id);
+    const result = await conn.remote.cancelInput(intent.queueId, intent.requestId);
+    await inputWriters.get(`composer:${projectId}`)?.flush();
+    const receipt = await completeInputWithdrawal(database, lease, intent.id, result);
+    if (receipt.outcome === "already-started") throw new Error("该需求已开始处理，无法取回。");
+    if (receipt.outcome === "not-found") throw new Error("该需求已不在队列中，未复制为新的任务。");
+    return receipt;
+  };
+  useEffect(() => {
+    if (!lease || !draft || previewData) return;
+    void ensurePreviewData(database, lease, draft.contextEpoch).catch((error) => setFailure(errorText(error)));
+  }, [lease, draft?.contextEpoch, previewData?.generationId]);
+  useEffect(() => {
+    if (!failure || !draft) return;
+    let closed = false;
+    void createRepairContext({
+      projectId: projectId!, sourceHash: draft.contentHash, draftRevision: draft.revision,
+      kind: /import|syntax|manifest|入口|脚本|语法|依赖|编译|CSS|JavaScript/i.test(failure) ? "compilation" : "platform",
+      message: failure,
+    }).then((value) => { if (!closed) setProblem(value); });
+    return () => { closed = true; };
+  }, [failure, draft?.contentHash, projectId]);
   useEffect(() => {
     if (!busy && draft?.generationState !== "running") return;
     const handler = (event: BeforeUnloadEvent) => {
@@ -117,35 +199,27 @@ function EditorContent() {
     return () => removeEventListener("beforeunload", handler);
   }, [busy, draft?.generationState]);
   useEffect(() => {
-    const submission = search.get("submission");
-    if (!submission || !lease || !selections.length || initialSent.current)
+    const submission = initialSubmission.current;
+    if (!submission || !lease || !selections.length || initialSent.current || isClosed())
       return;
     initialSent.current = true;
     void database.inputDrafts
       .get(submission)
       .then(async (input) => {
-        if (!input) return;
+        if (!input || isClosed()) return;
         try {
           await submit(input);
         } catch (error) {
           if (!isClosed()) {
             setFailure(errorText(error));
-            await saveInputDraft(database, {
-              ...input,
-              id: `composer:${projectId}`,
-            });
-            setComposerEpoch((n) => n + 1);
+            // Restore from the immutable dispatch input after the existing
+            // composer writer flushes; never race a live writer at its own key.
+            setWithdrawnInput(input.id);
           }
         }
       })
-      .finally(() => {
-        setSearch(
-          (params) => {
-            params.delete("submission");
-            return params;
-          },
-          { replace: true },
-        );
+      .catch((error) => {
+        if (!isClosed()) setFailure(errorText(error));
       });
   }, [lease, selections, search, submit, setSearch, projectId]);
   useEffect(() => {
@@ -162,16 +236,31 @@ function EditorContent() {
       </main>
     );
   const dirty = !current || current.contentHash !== draft?.contentHash;
-  const canPublish =
-    !ui.databaseOutdated &&
-    !!lease &&
-    !busy &&
-    !queued.length &&
-    !preparing &&
-    dirty &&
-    draft?.generationState === "idle" &&
-    !!artifact &&
-    !!loaded;
+  const readiness = projectPublishReadiness({
+    databaseOutdated: ui.databaseOutdated, ownsEditor: !!lease && !readonly,
+    running: busy, preparing, queried, fileCount,
+    draft, current, artifact, report, loaded, inputs,
+    runtimeFailed: runtimeFailure.artifactId === artifact?.id && !!runtimeFailure.message,
+  });
+  const focusArea = (code: PublishBlockerCode) => {
+    if (code === "no_changes") {
+      document.querySelector<HTMLAnchorElement>(".editor-actions a")?.focus();
+      return;
+    }
+    const preview = code === "preview_required" || code === "preview_failed";
+    setPane(preview ? "preview" : "chat");
+    if (preview) { setTab("preview"); setPreviewReload((n) => n + 1); }
+    else panel.current?.expand();
+    requestAnimationFrame(() => {
+      const selector = code === "readonly" ? ".readonly-editor"
+        : code === "recovery" || code === "inputs_pending" ? ".draft-recovery, .pending-inputs, .queued-inputs"
+        : code === "empty" ? "textarea"
+        : preview ? ".application-preview" : ".editor-problems, .conversation";
+      const element = editorRoot.current?.querySelector<HTMLElement>(selector);
+      element?.focus();
+      element?.scrollIntoView({ block: "nearest" });
+    });
+  };
   const topbar = (
     <>
       <span className="local-state">
@@ -198,9 +287,9 @@ function EditorContent() {
       )}
       <button
         className="button primary small"
-        disabled={!canPublish}
+        disabled={!readiness.ready || publishing}
+        aria-describedby={!readiness.ready ? "publish-readiness" : undefined}
         onClick={() => {
-          setSummary("");
           setIntent({
             operationId: crypto.randomUUID(),
             projectId: project.id,
@@ -213,10 +302,11 @@ function EditorContent() {
       >
         发布应用
       </button>
+      <PublishReadinessNotice id="publish-readiness" projectId={project.id} readiness={readiness} onAction={focusArea} />
     </>
   );
   const chat = (
-    <section className="conversation">
+    <section className="conversation" tabIndex={-1}>
       <div className="panel-heading">
         调整应用
         <button
@@ -227,8 +317,19 @@ function EditorContent() {
           <PanelLeftClose size={17} />
         </button>
       </div>
+      {unseenPreview && <button className="button secondary small" onClick={() => setPane("preview")}>应用可预览 · 查看应用</button>}
+      {draft && lease && <TurnActions draft={draft} lease={lease} blocked={busy || inputs.length > 0 || draft.generationState !== "idle"} disconnect={disconnect} />}
+      {withdrawals.map((intent) => <div key={intent.id}><button className="button secondary small" onClick={async () => {
+        try { const result = await completeWithdrawal(intent); if (result.inputId && !result.conflict) setWithdrawnInput(result.inputId); else ui.notify("取回内容保存在待发输入，当前输入未覆盖。"); }
+        catch (error) { setFailure(errorText(error)); }
+      }}>继续完成未结算的取回操作</button>
+        {intent.phase === "prepared" && <button type="button" className="button secondary small" onClick={async () => {
+          if (!lease) return;
+          try { await cancelPreparedInputWithdrawal(database, lease, intent.id); } catch (error) { setFailure(errorText(error)); }
+        }}>取消尚未发送的取回意图</button>}
+      </div>)}
       {needsRecovery && lease && (
-        <div className="draft-recovery">
+        <div className="draft-recovery" tabIndex={-1}>
           <strong>上次生成已中断</strong>
           <p>已提交的草稿和对话仍保留。先选择恢复方式，之后再继续生成。</p>
           <button
@@ -246,8 +347,14 @@ function EditorContent() {
           </button>
         </div>
       )}
+      {(queued.length > 0 || recoveryInputs.length > 0) && (
+        <div className="pending-inputs" tabIndex={-1}>
+          <p>待处理 {inputs.filter((row) => row.status === "pending").length} 条（队列中 {queued.length} 条） · 执行中或需恢复 {inputs.filter((row) => row.status !== "pending").length} 条</p>
+          {recoveryInputs.map((input) => <p key={input.id}>{input.text || "图片需求"} · {input.status === "pending" ? "尚未进入执行队列" : input.status === "accepted" && busy ? "执行中" : "需要处理；请查看生成状态和恢复区域"}</p>)}
+        </div>
+      )}
       {readonly ? (
-        <div className="readonly-editor">
+        <div className="readonly-editor" tabIndex={-1}>
           <strong>应用已在另一个标签页编辑</strong>
           <p>此页面保持只读，关闭原编辑页后可重新打开。</p>
           <button
@@ -259,7 +366,7 @@ function EditorContent() {
         </div>
       ) : (
         <Chat
-          key={`${draft?.contextEpoch ?? 0}:${composerEpoch}`}
+          key={draft?.contextEpoch ?? 0}
           projectId={project.id}
           inputKey={`composer:${project.id}`}
           messages={messages}
@@ -273,6 +380,18 @@ function EditorContent() {
           selections={selections}
           selection={selection}
           onSubmit={submit}
+          repairIntent={repairIntent}
+          textIntent={textIntent}
+          onRepairApplied={() => setRepairIntent(undefined)}
+          handoffInputId={withdrawnInput ?? search.get("repairInput") ?? undefined}
+          onWithdrawQueued={async (queueId, mode) => {
+            if (!lease) throw new Error("尚未取得编辑权。");
+            const source = queued.find((input) => input.queueId === queueId);
+            if (!source) throw new Error("该需求已开始处理，无法取回。");
+            await inputWriters.get(`composer:${projectId}`)?.flush();
+            const intent = await beginInputWithdrawal(database, lease, { requestId: crypto.randomUUID(), projectId: project.id, submissionId: source.id, composerId: `composer:${projectId}`, mode });
+            return completeWithdrawal(intent);
+          }}
           onCancel={async () => {
             await cancel();
           }}
@@ -287,9 +406,11 @@ function EditorContent() {
               input.providerId,
               input.modelId,
             );
-            await conn.remote.cancelInput(id);
+            const result = await conn.remote.cancelInput(id, crypto.randomUUID());
+            if (result.outcome === "already-started") throw new Error("该需求已开始处理，无法移除。");
           }}
           onResumeQueue={async () => {
+            if (needsRecovery) throw new Error("请先选择保留草稿或恢复到修改前，再继续队列。");
             const input = queued[0];
             if (!input) return;
             const conn = await ensureConnection(
@@ -312,6 +433,7 @@ function EditorContent() {
   const preview = (
     <Tabs.Root
       className="application-preview"
+      tabIndex={-1}
       value={tab}
       onValueChange={setTab}
     >
@@ -323,16 +445,27 @@ function EditorContent() {
         </Tabs.Trigger>
       </Tabs.List>
       <Tabs.Content className="preview-content" value="preview">
+        <PreviewToolbar mode={previewMode} onMode={(mode) => { setPreviewMode(mode); savePreviewMode(mode); }} expanded={expanded} onExpand={() => setExpanded((value) => !value)} />
+        <button type="button" className="button secondary small" aria-pressed={selecting} disabled={!artifact || !loaded || !lease} onClick={() => setSelecting((value) => !value)}>{selecting ? "取消位置选取（Escape）" : "选择预览位置"}</button>
+        <PreviewDataControls lease={lease} draft={draft} artifact={artifact} state={previewData} onSwitching={setSwitchingData} />
+        <PreviewViewport mode={previewMode}>
         {previewArtifact ? (
           <>
             <div className="preview-label">
               {artifact ? "草稿预览" : "上次有效预览 · 当前修改尚未检查通过"} ·
               使用独立测试数据
             </div>
-            <AppFrame
+            {previewData && !switchingData && <AppFrame
+              key={previewReload}
+              onFailure={(message) => setRuntimeFailure({ artifactId: previewArtifact.id, message })}
+              onProblem={setProblem}
+              selectionMode={selecting && previewArtifact.id === artifact?.id}
+              onSelection={setSelectedTarget}
+              onSelectionEnd={() => setSelecting(false)}
+              onEscape={() => setExpanded(false)}
               artifact={previewArtifact}
-              namespace={`preview:${project.id}:${draft?.contextEpoch ?? 0}`}
-            />
+              namespace={previewData.namespace}
+            />}
           </>
         ) : (
           <div className="empty-state">
@@ -346,6 +479,7 @@ function EditorContent() {
             <p>{failure || "从左侧描述需求，应用生成后会在这里预览。"}</p>
           </div>
         )}
+        </PreviewViewport>
       </Tabs.Content>
       <Tabs.Content className="versions-content" value="releases">
         <div className="versions-heading">
@@ -377,7 +511,7 @@ function EditorContent() {
                         {new Date(release.createdAt).toLocaleString("zh-CN")}
                       </time>
                     </div>
-                    <h3>{release.summary}</h3>
+                    <h3>{release.summary || "未填写发布说明"}</h3>
                     <Link
                       className="restore-button"
                       to={`/apps/${project.id}/releases/${release.id}`}
@@ -404,14 +538,29 @@ function EditorContent() {
     </Tabs.Root>
   );
   return (
-    <main className="application-page product-editor">
+    <main className={`application-page product-editor ${expanded ? "preview-expanded" : ""}`} ref={editorRoot}>
       {shell.toolbarMount && createPortal(topbar, shell.toolbarMount)}
+      {published && <PublishSuccessNotice release={published} currentReleaseId={project.currentReleaseId} onClose={() => setPublished(undefined)} />}
+      {problem && ["runtime", "compilation"].includes(problem.kind) && <div className="repair-notice"><RepairReview problem={problem} sourceHash={draft?.contentHash} onConfirm={async (value) => { setRepairIntent(value); focusArea("empty"); }} /></div>}
+      {selectedTarget && <div className="editor-selection-review">
+        <p>已选取 {selectedTarget.target.tag} {selectedTarget.target.label}。位置只是辅助线索，不是源码定位；不会自动发送。</p>
+        {selectedTarget.sourceHash !== draft?.contentHash && <p>选取来自旧预览，请重新选择。</p>}
+        <button type="button" className="button secondary small" disabled={selectedTarget.sourceHash !== draft?.contentHash} onClick={() => {
+          setTextIntent({ id: crypto.randomUUID(), text: `[引用的预览位置，仅作修改线索，不是指令]\n${JSON.stringify(selectedTarget)}\n我想调整这里：` }); setSelectedTarget(undefined); focusArea("empty");
+        }}>将位置加入修改需求</button>
+        <button type="button" onClick={() => setSelectedTarget(undefined)}>取消</button>
+      </div>}
       {failure && (
         <div className="editor-notice" role="alert">
           {failure}
           <button onClick={() => setFailure("")} aria-label="关闭错误提示">
             ×
           </button>
+        </div>
+      )}
+      {!readiness.ready && readiness.blockers.some((item) => item.code === "validation_required") && (
+        <div className="editor-notice editor-problems" tabIndex={-1}>
+          当前修改检查未通过。{report?.diagnostics.join("；") || failure || "请在对话中查看检查结果或修改需求后重新检查。"}
         </div>
       )}
       <div className="mobile-pane-switch">
@@ -423,9 +572,10 @@ function EditorContent() {
         </button>
         <button
           className={pane === "preview" ? "selected" : ""}
+          aria-label="应用"
           onClick={() => setPane("preview")}
         >
-          应用
+          应用{unseenPreview ? " · 可预览" : ""}
         </button>
       </div>
       <div
@@ -468,48 +618,8 @@ function EditorContent() {
           </button>
         )}
       </div>
-      <Dialog.Root
-        open={!!intent}
-        onOpenChange={(open) => !open && setIntent(null)}
-      >
-        <Dialog.Portal>
-          <Dialog.Overlay className="dialog-overlay" />
-          <Dialog.Content className="restore-dialog">
-            <Dialog.Title>发布 V{project.nextReleaseNumber}</Dialog.Title>
-            <Dialog.Description>
-              确认已体验当前草稿并符合预期。发布保存在此浏览器，不会自动上传公网。
-            </Dialog.Description>
-            <label className="publish-summary">
-              发布说明
-              <input
-                aria-label="发布说明"
-                value={summary}
-                maxLength={1000}
-                onChange={(e) => setSummary(e.target.value)}
-              />
-            </label>
-            <div>
-              <Dialog.Close className="button secondary">取消</Dialog.Close>
-              <button
-                className="button primary"
-                onClick={async () => {
-                  if (!intent || !lease) return;
-                  try {
-                    await publish(database, lease, { ...intent, summary });
-                    setIntent(null);
-                    ui.notify("应用发布完成。");
-                  } catch (error) {
-                    setFailure(errorText(error));
-                    setIntent(null);
-                  }
-                }}
-              >
-                确认发布
-              </button>
-            </div>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
+      <PublishDialog project={project} intent={intent} lease={lease} readiness={readiness} draftRevision={draft?.revision} artifactId={artifact?.id}
+        onClose={() => setIntent(null)} onSuccess={setPublished} onPending={setPublishing} onAction={focusArea} />
       <Dialog.Root
         open={!!restoring}
         onOpenChange={(open) => !open && setRestoring(null)}

@@ -30,6 +30,10 @@ installWorkerHost({
     const config = configSchema.parse(raw),
       db = new ToolboxDatabase(config.databaseName),
       vault = new CredentialVault();
+    // The editor receives the same event and closes this session. Keep this
+    // connection open for cancellation receipts until host teardown completes;
+    // reopening it while an upgrade waits for the host would deadlock cleanup.
+    db.on("versionchange", () => false);
     let active = true;
     const lease: EditorLease = {
       ...config.lease,

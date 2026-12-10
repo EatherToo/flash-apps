@@ -35,7 +35,7 @@ describe('data-only Worker RPC', () => {
       const run=await session.start({text:'first'});await ready;
       const cancelled=await session.enqueue({text:'discard'});
       await run.cancel();await run.result;
-      await session.cancelInput(cancelled);
+      expect(await session.cancelInput(cancelled, "cancel-test")).toMatchObject({ outcome: "withdrawn" });
       expect((await session.getSnapshot()).inbox).toHaveLength(0);
       await session.enqueue({text:'next'});
       expect(calls).toBe(1);

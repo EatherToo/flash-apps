@@ -11,12 +11,15 @@ export async function mountRuntimeProbe(
     frame.sandbox.add("allow-scripts");
     frame.src = `${url}#nonce=offline-probe`;
     frame.addEventListener("load", () => {
+      const instanceId = crypto.randomUUID();
       frame.dataset.bootstrapState = "loading";
       const channel = new MessageChannel();
       channel.port1.onmessage = (event) => {
         if (event.data?.type === "runtime.ready")
           channel.port1.postMessage({
             type: "runtime.mount",
+            protocol: 2,
+            instanceId,
             payload: {
               html: "<html><head></head><body><h1>Offline application</h1><button>Increment</button><output>0</output></body></html>",
               css: "body{font:16px system-ui}",
@@ -31,8 +34,9 @@ export async function mountRuntimeProbe(
       frame.contentWindow!.postMessage(
         {
           type: "flash.runtime.init",
+          protocol: 2,
           nonce: "offline-probe",
-          instanceId: "offline-instance",
+          instanceId,
         },
         "*",
         [channel.port2],

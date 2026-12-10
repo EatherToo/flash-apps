@@ -27,6 +27,30 @@ afterEach(async () => {
   await db.delete();
 });
 describe("product integration with the SDK durable queue", () => {
+  it("reconciles a durable SDK withdrawal after the product acknowledgement was interrupted", async () => {
+    const journal = createMemoryJournal();
+    let calls = 0;
+    const model: ModelAdapter = { id: "withdraw-crash", async *stream(_request, signal) {
+      calls++;
+      await new Promise<void>((_resolve, reject) => {
+        if (signal.aborted) reject(signal.reason);
+        else signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    } };
+    const options = { model, modelId: "fixture", providerId: "fixture", journal };
+    agent = await openProjectAgent(db, lease, options);
+    const active = await agent.start({ clientRequestId: "active", text: "active", attachments: [] });
+    const queueId = await agent.enqueue({ clientRequestId: "withdrawn", text: "preserve identity", attachments: [] });
+    expect(await agent.session.cancelInput(queueId, "persisted-before-crash")).toMatchObject({ outcome: "withdrawn" });
+    expect((await db.submissions.get("withdrawn"))?.status).toBe("pending");
+    active.cancel(); await active.result;
+    await agent.session.close();
+    expect((await db.submissions.get("withdrawn"))?.status).toBe("pending");
+    agent = await openProjectAgent(db, lease, options);
+    expect((await db.submissions.get("withdrawn"))?.status).toBe("cancelled");
+    expect(agent.session.snapshot().inbox).toEqual([]);
+    expect(calls).toBeLessThanOrEqual(1);
+  });
   it("does not leave a ghost pending submission when the queue is full", async () => {
     const journal = createMemoryJournal();
     const model: ModelAdapter = {

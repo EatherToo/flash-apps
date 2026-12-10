@@ -5,6 +5,9 @@ import { mountRuntime } from "@flash/toolbox-core";
 import { database } from "../infrastructure/app-context";
 import { runtimeUrl, errorText } from "../infrastructure/browser-utils";
 import { recordDiagnostic } from "@flash/toolbox-core";
+import { createRepairContext } from "@flash/toolbox-core";
+import type { RepairContext } from "@flash/toolbox-contracts";
+import type { SelectionContext } from "@flash/toolbox-contracts";
 import { useFileInteraction } from "./useFileInteraction";
 import { RuntimeFileDialog } from "./RuntimeFileDialog";
 export function AppFrame({
@@ -12,11 +15,25 @@ export function AppFrame({
   namespace,
   readonly = false,
   db = database,
+  onFailure,
+  onLoaded,
+  onProblem,
+  selectionMode = false,
+  onSelection,
+  onSelectionEnd,
+  onEscape,
 }: {
   artifact: Artifact;
   namespace: string;
   readonly?: boolean;
   db?: ToolboxDatabase;
+  onFailure?: (message: string) => void;
+  onLoaded?: ((instanceId: string) => void) | undefined;
+  onProblem?: ((problem: RepairContext) => void) | undefined;
+  selectionMode?: boolean;
+  onSelection?: ((selection: SelectionContext) => void) | undefined;
+  onSelectionEnd?: (() => void) | undefined;
+  onEscape?: (() => void) | undefined;
 }) {
   const container = useRef<HTMLDivElement>(null),
     [failure, setFailure] = useState(""),
@@ -27,6 +44,20 @@ export function AppFrame({
       null,
     );
   const { ask, prompt, fileInput, downloadUrl } = useFileInteraction();
+  const failureCallback = useRef(onFailure);
+  failureCallback.current = onFailure;
+  const loadedCallback = useRef(onLoaded);
+  loadedCallback.current = onLoaded;
+  const problemCallback = useRef(onProblem);
+  problemCallback.current = onProblem;
+  const selectionCallbacks = useRef({ onSelection, onSelectionEnd, onEscape });
+  selectionCallbacks.current = { onSelection, onSelectionEnd, onEscape };
+  useEffect(() => {
+    if (loading) return;
+    if (selectionMode) activeInstance.current?.startSelection();
+    else activeInstance.current?.stopSelection();
+    return () => activeInstance.current?.stopSelection();
+  }, [selectionMode, loading]);
   useEffect(() => {
     const startedAt = performance.now();
     const diagnostic = (
@@ -44,6 +75,7 @@ export function AppFrame({
       instance: Awaited<ReturnType<typeof mountRuntime>> | undefined;
     setLoading(true);
     setFailure("");
+    failureCallback.current?.("");
     setComputing(false);
     void mountRuntime(db, {
       container: container.current!,
@@ -51,6 +83,9 @@ export function AppFrame({
       artifact,
       dataNamespace: namespace,
       readonly,
+      onSelection: (value) => { selectionCallbacks.current.onSelection?.(value); selectionCallbacks.current.onSelectionEnd?.(); },
+      onSelectionCancelled: () => selectionCallbacks.current.onSelectionEnd?.(),
+      onEscape: () => selectionCallbacks.current.onEscape?.(),
       pickFiles: async (options, signal) =>
         (await ask({ type: "pick", options }, signal)) ?? [],
       downloadFile: async (blob, name, signal) => {
@@ -61,10 +96,14 @@ export function AppFrame({
         if (event.type === "error") {
           diagnostic("runtime_failed", "RUNTIME_ERROR");
           setFailure(event.message ?? "应用发生错误。");
+          failureCallback.current?.(event.message ?? "应用发生错误。");
           setLoading(false);
+          void createRepairContext({ projectId: artifact.projectId, artifactId: artifact.id, sourceHash: artifact.sourceHash, kind: "runtime", message: event.message ?? "应用发生错误。", ...(instance ? { instanceId: instance.instanceId } : {}) })
+            .then((problem) => { if (!closed) problemCallback.current?.(problem); });
         }
         if (event.type === "loaded") {
           setLoading(false);
+          loadedCallback.current?.(event.instanceId);
           diagnostic("runtime_loaded", "RUNTIME_LOADED");
         }
         if (event.type === "compute-started") setComputing(true);
@@ -88,6 +127,9 @@ export function AppFrame({
               : "当前离线，浏览器未能加载独立运行壳。即使已准备运行域缓存，跨站存储限制仍可能阻止应用启动。请联网后点击“重新加载”；本机应用和数据仍保留。",
           );
           setLoading(false);
+          failureCallback.current?.(errorText(error));
+          void createRepairContext({ projectId: artifact.projectId, artifactId: artifact.id, sourceHash: artifact.sourceHash, kind: navigator.onLine ? "platform" : "offline", message: errorText(error) })
+            .then((problem) => { if (!closed) problemCallback.current?.(problem); });
         }
       });
     return () => {

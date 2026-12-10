@@ -5,5 +5,10 @@ export function trackPageCleanup(operation: Promise<unknown>) {
   return cleanup;
 }
 export async function settlePageResources() {
-  while (pending.size) await Promise.all([...pending]);
+  const errors: unknown[] = [];
+  while (pending.size) {
+    const results = await Promise.allSettled([...pending]);
+    for (const result of results) if (result.status === "rejected") errors.push(result.reason);
+  }
+  if (errors.length) throw new AggregateError(errors, "页面资源未能完整清理。");
 }

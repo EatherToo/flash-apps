@@ -61,6 +61,8 @@ export class AgentSession {
   private storageFault = false;
   private paused = false;
   private queue: QueuedInput[] = [];
+  private claimedQueue = new Map<string, string>();
+  private withdrawals = new Map<string, { id: string; result: Promise<import("./contracts.js").CancelInputResult> }>();
   private interactions = new Map<string, Interaction>();
   private interactionWaiters: Array<() => void> = [];
   private hub = new ObservationHub();
@@ -193,13 +195,14 @@ export class AgentSession {
       cancel: reason => { this.paused = true; controller.abort(reason ?? 'user_cancelled'); }
     };
     this.active = run;
+    if (queuedId) this.claimedQueue.set(queuedId, run.id);
     try {
       await this.commit([
         { type: 'run.started', runId: run.id, payload: jsonData({ limits: this.limits, clientRequestId: input.clientRequestId, inputFingerprint: input.clientRequestId ? JSON.stringify(input) : undefined }) },
         ...(queuedId ? [{ type: 'input.claimed', runId: run.id, payload: { id: queuedId } }] : []),
         { type: 'message.committed', runId: run.id, payload: jsonData({ message: { id: newId(), role: 'user', content: normalized.content } }) }
       ]);
-    } catch (error) { this.active = undefined; hub.close(); throw error; }
+    } catch (error) { this.active = undefined; if (queuedId) this.claimedQueue.delete(queuedId); hub.close(); throw error; }
     void this.execute(run);
     return run;
   }
@@ -315,10 +318,44 @@ export class AgentSession {
     this.queue.push({ id, input: structuredClone(input), delivery, ...(runId ? { runId } : {}) });
     return id;
   }
-  async cancelInput(id: string): Promise<void> {
+  async cancelInput(id: string, requestId: string): Promise<import("./contracts.js").CancelInputResult> {
     this.assertReady();
-    await this.commit([{ type: 'input.cancelled', payload: { id } }]);
-    this.queue = this.queue.filter(i => i.id !== id);
+    if (!requestId || requestId.length > 200) throw new SDKError("INVALID_REQUEST", "Withdrawal request ID is required");
+    const pending = this.withdrawals.get(requestId);
+    if (pending) {
+      if (pending.id !== id) throw new SDKError("REQUEST_CONFLICT", "Withdrawal request reused for different input");
+      return pending.result;
+    }
+    const recorded = this.events.find((event) => event.type === "input.withdrawal" && eventObject(event.payload).requestId === requestId);
+    if (recorded) {
+      const payload = eventObject(recorded.payload);
+      if (payload.id !== id) throw new SDKError("REQUEST_CONFLICT", "Withdrawal request reused for different input");
+      return payload.result as unknown as import("./contracts.js").CancelInputResult;
+    }
+    const action = (async (): Promise<import("./contracts.js").CancelInputResult> => {
+      const index = this.queue.findIndex((item) => item.id === id);
+      const item = this.queue[index];
+      // Remove synchronously before yielding so pump cannot claim this item.
+      if (item) this.queue.splice(index, 1);
+      const claimed = this.claimedQueue.get(id) ??
+        this.events.find((event) => event.type === "input.claimed" && eventObject(event.payload).id === id)?.runId;
+      const result: import("./contracts.js").CancelInputResult = item
+        ? { outcome: "withdrawn", queueId: id }
+        : claimed ? { outcome: "already-started", runId: claimed } : { outcome: "not-found" };
+      try {
+        await this.commit([
+          { type: "input.withdrawal", payload: jsonData({ id, requestId, result }) },
+          ...(item ? [{ type: "input.cancelled", payload: { id, requestId } }] : []),
+        ]);
+      } catch (error) {
+        if (item) { this.queue.splice(index, 0, item); this.paused = true; }
+        throw error;
+      }
+      return result;
+    })();
+    this.withdrawals.set(requestId, { id, result: action });
+    void action.catch(() => this.withdrawals.delete(requestId));
+    return action;
   }
   async resumeQueue(): Promise<void> { this.assertReady(); this.paused = false; await this.pump(); }
   private async pump(): Promise<void> {

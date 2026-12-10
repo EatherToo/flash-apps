@@ -1,5 +1,5 @@
 import { assertJson, errorMessage, newId, SDKError } from '../contracts.js';
-import type { JsonValue, Observation, RunResult, UserInput } from '../contracts.js';
+import type { JsonValue, Observation, RunResult, UserInput, CancelInputResult } from '../contracts.js';
 import type { AgentRun, AgentSession } from '../session.js';
 import type { SessionPort } from '../session/session-port.js';
 import { MAX_STRUCTURED_PAYLOAD_BYTES } from '../payload-limits.js';
@@ -10,8 +10,8 @@ export interface MessageEndpoint {
   removeEventListener(type: 'message', listener: (event: MessageEvent) => void): void;
   start?(): void;
 }
-interface RpcRequest { version: 1; id: string; method: string; payload: Record<string, JsonValue> }
-interface RpcReply { version: 1; id: string; ok: boolean; value?: unknown; error?: string }
+interface RpcRequest { version: 2; id: string; method: string; payload: Record<string, JsonValue> }
+interface RpcReply { version: 2; id: string; ok: boolean; value?: unknown; error?: string }
 
 export function installWorkerHost(options: { endpoint: MessageEndpoint; factory(config: JsonValue): Promise<SessionPort> }): { close(): Promise<void> } {
   const sessions = new Map<string, SessionPort>(), runs = new Map<string, AgentRun>();
@@ -50,7 +50,7 @@ export function installWorkerHost(options: { endpoint: MessageEndpoint; factory(
       case 'session.snapshot': return session(p.sessionId).snapshot();
       case 'session.steer': return session(p.sessionId).steer(p.input as unknown as UserInput);
       case 'session.enqueue': return session(p.sessionId).enqueue(p.input as unknown as UserInput);
-      case 'session.cancelInput': await session(p.sessionId).cancelInput(String(p.inputId)); return null;
+      case 'session.cancelInput': return session(p.sessionId).cancelInput(String(p.inputId), String(p.requestId ?? ""));
       case 'session.resumeQueue': await session(p.sessionId).resumeQueue(); return null;
       case 'session.waitForIdle': await session(p.sessionId).waitForIdle(); return null;
       case 'session.cancelActive': session(p.sessionId).cancelActive(); return null;
@@ -79,15 +79,15 @@ export function installWorkerHost(options: { endpoint: MessageEndpoint; factory(
   };
   const listener = (event: MessageEvent) => {
     const raw = event.data;
-    if (!raw || raw.version !== 1 || typeof raw.id !== 'string' || typeof raw.method !== 'string' || !raw.payload || typeof raw.payload !== 'object' || Array.isArray(raw.payload)) return;
+    if (!raw || raw.version !== 2 || typeof raw.id !== 'string' || typeof raw.method !== 'string' || !raw.payload || typeof raw.payload !== 'object' || Array.isArray(raw.payload)) return;
     const requestId: string = raw.id;
     const send = (reply: RpcReply) => { try { options.endpoint.postMessage(reply); } catch { /* disconnected consumer */ } };
-    if (activeRequests >= 128) { send({ version: 1, id: raw.id, ok: false, error: 'Worker request limit exceeded' }); return; }
-    try { assertJson(raw, MAX_STRUCTURED_PAYLOAD_BYTES); } catch (error) { send({ version: 1, id: raw.id, ok: false, error: errorMessage(error) }); return; }
+    if (activeRequests >= 128) { send({ version: 2, id: raw.id, ok: false, error: 'Worker request limit exceeded' }); return; }
+    try { assertJson(raw, MAX_STRUCTURED_PAYLOAD_BYTES); } catch (error) { send({ version: 2, id: raw.id, ok: false, error: errorMessage(error) }); return; }
     activeRequests++;
     void dispatch(raw as unknown as RpcRequest).then(
-      value => send({ version: 1, id: requestId, ok: true, value }),
-      error => send({ version: 1, id: requestId, ok: false, error: errorMessage(error) })
+      value => send({ version: 2, id: requestId, ok: true, value }),
+      error => send({ version: 2, id: requestId, ok: false, error: errorMessage(error) })
     ).finally(() => { activeRequests--; });
   };
   options.endpoint.addEventListener('message', listener); options.endpoint.start?.();
@@ -112,7 +112,7 @@ export interface RemoteSession {
   getSnapshot(): Promise<ReturnType<AgentSession['snapshot']>>;
   steer(input: UserInput): Promise<string>;
   enqueue(input: UserInput): Promise<string>;
-  cancelInput(id: string): Promise<void>;
+  cancelInput(id: string, requestId: string): Promise<CancelInputResult>;
   resumeQueue(): Promise<void>;
   waitForIdle(): Promise<void>;
   cancelActive(): Promise<void>;
@@ -125,7 +125,7 @@ export function createWorkerClient(endpoint: MessageEndpoint) {
   let closed = false;
   const listener = (event: MessageEvent<RpcReply>) => {
     const reply = event.data;
-    if (reply?.version !== 1 || typeof reply.id !== 'string') return;
+    if (reply?.version !== 2 || typeof reply.id !== 'string') return;
     const request = pending.get(reply.id);
     if (!request) return;
     clearTimeout(request.timer); pending.delete(reply.id);
@@ -141,7 +141,7 @@ export function createWorkerClient(endpoint: MessageEndpoint) {
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => { pending.delete(id); reject(new SDKError('RPC_TIMEOUT', 'Worker request timed out')); }, 300_000);
       pending.set(id, { resolve: v => resolve(v as T), reject, timer });
-      try { endpoint.postMessage({ version: 1, id, method, payload }); }
+      try { endpoint.postMessage({ version: 2, id, method, payload }); }
       catch (error) { clearTimeout(timer); pending.delete(id); reject(error); }
     });
   };
@@ -172,7 +172,7 @@ export function createWorkerClient(endpoint: MessageEndpoint) {
         getSnapshot: () => call('session.snapshot', { sessionId }),
         steer: input => call('session.steer', { sessionId, input: input as unknown as JsonValue }),
         enqueue: input => call('session.enqueue', { sessionId, input: input as unknown as JsonValue }),
-        cancelInput: inputId => call('session.cancelInput', {sessionId,inputId}),
+        cancelInput: (inputId, requestId) => call('session.cancelInput', {sessionId,inputId,requestId}),
         resumeQueue: () => call('session.resumeQueue', {sessionId}),
         waitForIdle: () => call('session.waitForIdle', {sessionId}),
         cancelActive: () => call('session.cancelActive', {sessionId}),

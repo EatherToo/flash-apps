@@ -13,7 +13,7 @@ export const manifestSchema = z.strictObject({
   entry: z.literal("index.html"),
   script: z.literal("main.js"),
   stylesheet: z.literal("style.css"),
-  runtimeProtocolVersion: z.literal(1),
+  runtimeProtocolVersion: z.literal(2),
   capabilities: z
     .array(capabilitySchema)
     .max(5)

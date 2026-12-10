@@ -79,6 +79,7 @@ test("runs bounded computation in a disposable isolated worker", async ({
   await page
     .getByRole("button", { name: "Run compute fixture", exact: true })
     .click({ timeout: 5000 });
+  await expect(page.getByRole("status")).toHaveText("Loaded");
   await page
     .locator("iframe")
     .first()
@@ -101,6 +102,7 @@ test("terminates an infinite computation without freezing the application", asyn
   await page
     .getByRole("button", { name: "Run compute-timeout fixture", exact: true })
     .click();
+  await expect(page.getByRole("status")).toHaveText("Loaded");
   await page
     .locator("iframe")
     .first()
@@ -126,6 +128,7 @@ test("stops active computation immediately on explicit host request", async ({
   await page
     .getByRole("button", { name: "Run compute-timeout fixture", exact: true })
     .click();
+  await expect(page.getByRole("status")).toHaveText("Loaded");
   const app = page.locator("iframe").first().contentFrame();
   await app
     .getByRole("button", { name: "Run calculation", exact: true })

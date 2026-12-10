@@ -25,7 +25,7 @@
       }, 30000);
       pending.set(requestId, { resolve, reject, timer });
       port.postMessage({
-        protocol: 1,
+        protocol: 2,
         instanceId,
         requestId,
         capability,
@@ -74,6 +74,7 @@
       });
   };
   const cleanup = () => {
+    stopSelection();
     destroyed = true;
     for (const entry of pending.values()) {
       clearTimeout(entry.timer);
@@ -84,8 +85,47 @@
     if (scriptUrl) URL.revokeObjectURL(scriptUrl);
     port?.close();
   };
+  let editorEnabled = false, selectionNonce = null, selectionOverlay = null;
+  const stopSelection = () => {
+    selectionNonce = null;
+    selectionOverlay?.remove(); selectionOverlay = null;
+    removeEventListener("pointerover", hoverSelection, true);
+    removeEventListener("click", chooseSelection, true);
+    removeEventListener("keydown", cancelSelection, true);
+  };
+  const hoverSelection = (event) => {
+    if (!selectionNonce || !(event.target instanceof Element)) return;
+    const rect = event.target.getBoundingClientRect();
+    if (!selectionOverlay) {
+      selectionOverlay = document.createElement("div");
+      selectionOverlay.style.cssText = "position:fixed;pointer-events:none;border:2px solid #6762d9;background:#6762d918;z-index:2147483647;";
+      document.documentElement.append(selectionOverlay);
+    }
+    Object.assign(selectionOverlay.style, { left: `${Math.max(0, rect.x)}px`, top: `${Math.max(0, rect.y)}px`, width: `${rect.width}px`, height: `${rect.height}px` });
+  };
+  const chooseSelection = (event) => {
+    if (!selectionNonce || !(event.target instanceof Element)) return;
+    event.preventDefault(); event.stopImmediatePropagation();
+    const element = event.target;
+    if (element.closest("input[type=password],[autocomplete=current-password],[autocomplete=new-password]")) return;
+    const rect = element.getBoundingClientRect();
+    const payload = {
+      viewport: { width: innerWidth, height: innerHeight },
+      target: { tag: element.tagName.toLowerCase().slice(0, 40), role: (element.getAttribute("role") || "").slice(0, 80), label: (element.getAttribute("aria-label") || "").slice(0, 160) },
+      bounds: { x: Math.max(0, rect.x), y: Math.max(0, rect.y), width: Math.max(0, rect.width), height: Math.max(0, rect.height) },
+    };
+    port.postMessage({ protocol: 2, type: "editor.selection", instanceId, nonce: selectionNonce, payload });
+    stopSelection();
+  };
+  const cancelSelection = (event) => {
+    if (event.key !== "Escape" || !selectionNonce) return;
+    event.preventDefault(); event.stopImmediatePropagation();
+    emit("editor.cancelled", { nonce: selectionNonce }); stopSelection();
+  };
+  addEventListener("keydown", (event) => { if (event.key === "Escape" && !selectionNonce) emit("runtime.escape", null); });
   addEventListener("pagehide", cleanup);
   async function mount(payload) {
+    editorEnabled = payload?.editor === true;
     if (
       !payload ||
       typeof payload.html !== "string" ||
@@ -136,6 +176,7 @@
     if (
       event.source !== parent ||
       event.data?.type !== "flash.runtime.init" ||
+      event.data.protocol !== 2 ||
       event.data.nonce !== nonce ||
       event.ports.length !== 1 ||
       typeof event.data.instanceId !== "string"
@@ -148,18 +189,28 @@
     port.onmessage = (event) => {
       if (destroyed) return;
       const data = event.data;
-      if (data?.type === "runtime.mount" && !mounted) {
+      if (data?.type === "editor.select.start") {
+        if (editorEnabled && data.protocol === 2 && data.instanceId === instanceId && typeof data.nonce === "string" && /^[a-f0-9-]{36}$/.test(data.nonce)) {
+          stopSelection(); selectionNonce = data.nonce;
+          addEventListener("pointerover", hoverSelection, true);
+          addEventListener("click", chooseSelection, true);
+          addEventListener("keydown", cancelSelection, true);
+        }
+        return;
+      }
+      if (data?.type === "editor.select.stop" && data.protocol === 2 && data.instanceId === instanceId) { stopSelection(); return; }
+      if (data?.type === "runtime.mount" && data.protocol === 2 && data.instanceId === instanceId && !mounted) {
         mounted = true;
         void mount(data.payload).catch((error) =>
           emit("runtime.error", { message: sanitizeError(error) }),
         );
         return;
       }
-      if (data?.type === "runtime.dispose") {
+      if (data?.type === "runtime.dispose" && data.protocol === 2 && data.instanceId === instanceId) {
         cleanup();
         return;
       }
-      if (data?.protocol !== 1 || typeof data.requestId !== "string") return;
+      if (data?.protocol !== 2 || typeof data.requestId !== "string") return;
       const request = pending.get(data.requestId);
       if (!request) return;
       clearTimeout(request.timer);
@@ -173,6 +224,6 @@
         );
     };
     port.start();
-    emit("runtime.ready", { nonce });
+    emit("runtime.ready", { nonce, protocol: 2 });
   });
 })();

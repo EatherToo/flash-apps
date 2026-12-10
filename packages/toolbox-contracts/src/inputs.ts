@@ -21,5 +21,5 @@ export interface Submission extends InputDraft {
   sessionId?: string;
   runId?: string;
   queueId?: string;
-  status: "pending" | "accepted" | "completed" | "failed" | "interrupted";
+  status: "pending" | "accepted" | "completed" | "failed" | "interrupted" | "cancelled";
 }

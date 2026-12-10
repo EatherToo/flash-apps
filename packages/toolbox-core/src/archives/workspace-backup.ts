@@ -1,6 +1,7 @@
 import { BlobReader, BlobWriter, ZipReader, ZipWriter } from "@zip.js/zip.js";
 import { z, invariant, LIMITS, sha256 } from "@flash/toolbox-contracts";
-import type { InputDraft, Project } from "@flash/toolbox-contracts";
+import type { InputDraft, Project, WorkspaceBackupResult } from "@flash/toolbox-contracts";
+import { coverageFromRows } from "./backup-reminder";
 import { ToolboxDatabase } from "../persistence/database";
 import { exportProjectPackage } from "./project-export";
 import { importProjectPackage } from "./project-package";
@@ -27,9 +28,10 @@ const snapshotTables = [
   "conversationArchives",
   "projectSessions",
   "submissions",
+  "settings",
 ] as const;
 const restoredTables = snapshotTables.filter(
-  (name) => name !== "projectSessions" && name !== "submissions",
+  (name) => name !== "projectSessions" && name !== "submissions" && name !== "settings",
 );
 type Options = {
   signal?: AbortSignal;
@@ -42,7 +44,7 @@ type Options = {
 export async function exportWorkspaceBackup(
   db: ToolboxDatabase,
   options: Options = {},
-): Promise<Blob> {
+): Promise<WorkspaceBackupResult> {
   options.signal?.throwIfAborted();
   const releases: Array<() => Promise<void>> = [];
   const lockedProjects = new Set<string>();
@@ -73,6 +75,11 @@ export async function exportWorkspaceBackup(
         "项目列表已变化，请重试备份。",
       );
     }
+    const frozenProjects = frozen.find((table) => table.name === "projects")!.rows as Project[];
+    const frozenDrafts = frozen.find((table) => table.name === "drafts")!.rows as Array<{ projectId: string; revision: string }>;
+    const coverage = coverageFromRows(frozen.find((table) => table.name === "settings")!.rows, frozenProjects.map((project) => ({
+      projectId: project.id, draftRevision: frozenDrafts.find((row) => row.projectId === project.id)?.revision ?? "", releaseId: project.currentReleaseId ?? null,
+    })), !!options.includeConversations);
     const staging = new ToolboxDatabase(`flash-export-${crypto.randomUUID()}`);
     const writer = new ZipWriter(new BlobWriter("application/zip"), {
       useWebWorkers: false,
@@ -92,7 +99,7 @@ export async function exportWorkspaceBackup(
     };
     try {
       for (const { name, rows } of frozen)
-        if (rows.length) await staging.table(name).bulkPut(rows);
+        if (rows.length && name !== "settings") await staging.table(name).bulkPut(rows);
       const projects = await staging.projects.toArray();
       invariant(
         projects.length <= 200,
@@ -113,11 +120,14 @@ export async function exportWorkspaceBackup(
           hash: await sha256(new Uint8Array(await blob.arrayBuffer())),
         });
       }
+      const incompleteWithdrawals = new Set(frozen.find((table) => table.name === "settings")!.rows
+        .filter((row) => row.id.startsWith("withdraw-intent:") && row.value?.version === 1 && row.value.status === "pending")
+        .map((row) => row.value.submissionId));
       const accepted = new Set(
         (await staging.submissions.toArray())
           .filter(
             (input) =>
-              input.runId || (input.queueId && input.status !== "pending"),
+              input.status === "completed" || input.status === "failed" || (input.status === "cancelled" && !incompleteWithdrawals.has(input.id)),
           )
           .map((input) => input.id),
       );
@@ -211,7 +221,7 @@ export async function exportWorkspaceBackup(
           ),
         ]),
       );
-      return await writer.close();
+      return { blob: await writer.close(), coverage, createdAt: coverage.createdAt };
     } finally {
       await writer.close().catch(() => {});
       await staging.delete();

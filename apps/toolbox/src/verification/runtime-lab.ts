@@ -81,7 +81,7 @@ export async function startRuntimeLab(root: HTMLElement) {
       entry: "index.html",
       script: "main.js",
       stylesheet: "style.css",
-      runtimeProtocolVersion: 1,
+      runtimeProtocolVersion: 2,
       capabilities: ["appData.read", "appData.write"],
       dataSchemaVersion: 1,
     };

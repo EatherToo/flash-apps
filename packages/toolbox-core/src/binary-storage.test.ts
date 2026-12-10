@@ -41,9 +41,9 @@ it("stores new content as exact ArrayBuffer bytes while exposing the same immuta
   expect(new Uint8Array(await read!.data.arrayBuffer())).toEqual(payload);
   expect(read?.id).toBe(content.id);
 });
-it("creates the complete first-version schema without upgrade steps", async () => {
+it("creates the complete target schema without upgrade steps", async () => {
   await db.open();
-  expect(db.backendDB().version).toBe(10);
+  expect(db.backendDB().version).toBe(20);
   expect(db.tables.map((table) => table.name)).toEqual(
     expect.arrayContaining([
       "projectSessions", "deletionJobs", "conversationArchives", "inputDrafts",

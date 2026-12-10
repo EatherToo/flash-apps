@@ -38,6 +38,7 @@ export function useComposerPersistence({
   useEffect(() => {
     let disposed = false,
       ready = false;
+    let lastContent = "";
     const writer = createInputWriter<InputDraft>(
       (input) => saveInputDraft(database, input),
       400,
@@ -76,13 +77,16 @@ export function useComposerPersistence({
         if (!disposed) setFailure(errorText(error));
       });
     const unsubscribe = runtime.thread.composer.subscribe(() => {
-      if (!ready || disposed || useProductUI.getState().databaseOutdated)
+      if (!ready || disposed || inputRestoring.current || useProductUI.getState().databaseOutdated)
         return;
       const state = runtime.thread.composer.getState(),
         selected = latest.current.selection;
       const attachments = state.attachments
         .map((image) => refs.current.get(image.id))
         .filter((image): image is InputAttachment => !!image);
+      const signature = JSON.stringify([state.text, attachments, selected?.provider.id, selected?.model.id]);
+      if (signature === lastContent) return;
+      lastContent = signature;
       writer.schedule({
         id: inputKey,
         ...(latest.current.projectId

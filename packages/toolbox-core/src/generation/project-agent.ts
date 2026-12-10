@@ -59,7 +59,7 @@ export async function openProjectAgent(
         async prepareStep() {
           const runId = session.snapshot().activeRunId;
           if (runId && !checkpointedRuns.has(runId)) {
-            await saveCheckpoint(db, lease, "before_run");
+            await saveCheckpoint(db, lease, { reason: "before_run", runId });
             checkpointedRuns.add(runId);
             const event = services
               .history()
@@ -124,12 +124,14 @@ export async function openProjectAgent(
   const rawCancelInput = session.cancelInput.bind(session);
   const rawClose = session.close.bind(session);
   const rawWaitForIdle = session.waitForIdle.bind(session);
-  const { persistResult, flushSettled } = createRunReconciler(
+  const { persistResult, flushSettled, reconcileWithdrawals } = createRunReconciler(
     db,
     initial.draft.id,
     sessionId,
     () => services.history(),
+    lease,
   );
+  await reconcileWithdrawals();
   const observeResults = (async () => {
     for await (const event of session.observe())
       if (event.type === "run.terminal" && event.result)
@@ -254,13 +256,15 @@ export async function openProjectAgent(
       await assertLease(db, lease);
       await rawResumeQueue();
     },
-    async cancelQueued(queueId: string) {
+    async cancelQueued(queueId: string, requestId: string) {
       const item = session.snapshot().inbox.find((item) => item.id === queueId);
-      await rawCancelInput(queueId);
-      if (item?.input.clientRequestId)
+      const result = await rawCancelInput(queueId, requestId);
+      if (result.outcome === "withdrawn" && item?.input.clientRequestId)
         await db.submissions.update(item.input.clientRequestId, {
-          status: "failed",
+          status: "cancelled",
         });
+      await reconcileWithdrawals();
+      return result;
     },
     async waitForIdle() {
       await rawWaitForIdle();

@@ -39,7 +39,7 @@ export async function exportDiagnostics(db: ToolboxDatabase): Promise<Blob> {
           format: "flash-local-diagnostics",
           version: 1,
           schemaVersion: 4,
-          runtimeProtocolVersion: 1,
+          runtimeProtocolVersion: 2,
           events,
         },
         null,

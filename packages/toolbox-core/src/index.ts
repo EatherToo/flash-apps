@@ -37,12 +37,24 @@ export {
   resolvePublished,
 } from "./projects/publishing";
 export type { PublishCommand } from "./projects/publishing";
+export { projectPublishReadiness } from "./projects/publish-readiness";
+export type { PublishReadinessInput } from "./projects/publish-readiness";
+export { duplicateProject, projectLibrary, setProjectPinned, recordProjectOpened } from "./projects/library-actions";
+export { suggestReleaseSummary, summarizeFileChanges } from "./projects/release-change-summary";
+export { createRepairContext, mergeRepairPrompt } from "./execution/repair-context";
+export { ensurePreviewData, switchPreviewData, previewDataKey } from "./projects/preview-data";
+export { undoLatestTurn, restoreTurnDraft, loadTurnChanges } from "./projects/turn-undo";
+export type { TurnRestoreReceipt } from "./projects/turn-undo";
+export { beginInputWithdrawal, completeInputWithdrawal, markInputWithdrawalSent, cancelPreparedInputWithdrawal } from "./inputs/withdraw-input";
+export type { WithdrawalIntent } from "./inputs/withdraw-input";
+export { readBackupCoverage, recordWorkspaceExport, recordProjectExport, backupReminderDue, claimBackupReminder, snoozeBackupReminder } from "./archives/backup-reminder";
 export { AppDataService } from "./runtime/app-data";
 export type { AppDataBinding } from "./runtime/app-data";
 export { CapabilityBroker } from "./runtime/capability-broker";
 export type { BrokerOptions } from "./runtime/capability-broker";
 export { normalizeProviderUrl } from "./models/endpoint-policy";
 export { CredentialVault } from "./models/credential-vault";
+export { providerReadiness, filterModelSelections } from "./models/provider-readiness";
 export { discoverModels, discoverModelCatalog } from "./models/model-catalog";
 export {
   saveProvider,

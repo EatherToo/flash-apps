@@ -40,7 +40,7 @@ export const testManifest: AppManifest = {
   entry: "index.html",
   script: "main.js",
   stylesheet: "style.css",
-  runtimeProtocolVersion: 1,
+  runtimeProtocolVersion: 2,
   capabilities: ["appData.read", "appData.write"],
   dataSchemaVersion: 1,
 };
@@ -82,7 +82,7 @@ async function checkedArtifact(loaded = true) {
     manifest: testManifest,
     buildProfile: BUILD_PROFILE,
     dependencyLock: [],
-    runtimeProtocolVersion: 1,
+    runtimeProtocolVersion: 2,
     html: "<main>hello</main>",
     css: "",
     javascript: "",
@@ -227,7 +227,7 @@ describe("content-addressed drafts", () => {
     expect(lease.epoch).toBe(2);
   });
   it("retains immutable content through checkpoints", async () => {
-    const cp = await saveCheckpoint(db, lease, "before_run");
+    const cp = await saveCheckpoint(db, lease, { reason: "before_run", runId: "test-run" });
     const w = createProductWorkspace(db, lease);
     await w.applyChanges({
       operationId: "new",
@@ -272,6 +272,28 @@ describe("only explicit publishing creates versions", () => {
     ).rejects.toMatchObject({ code: "PREVIEW_REQUIRED" });
     expect(await db.releases.count()).toBe(0);
   });
+  it.each(["pending", "accepted", "interrupted"] as const)(
+    "blocks a %s input even without a queue ID",
+    async (status) => {
+      const command = await publication();
+      await db.submissions.add({
+        id: crypto.randomUUID(), projectId: project.id, text: "unfinished",
+        attachments: [], providerId: "", modelId: "", updatedAt: Date.now(), status,
+      });
+      await expect(publish(db, lease, command)).rejects.toMatchObject({ code: "INPUT_PENDING" });
+      expect(await db.releases.count()).toBe(0);
+    },
+  );
+  it("rejects a runtime check for an earlier source and a report for another project", async () => {
+    const command = await publication();
+    await db.runtimeChecks.update(command.artifactId, { sourceHash: "earlier-source" });
+    await expect(publish(db, lease, command)).rejects.toMatchObject({ code: "PREVIEW_REQUIRED" });
+    await recordRuntimeLoaded(db, command.artifactId, "current-instance");
+    const artifact = (await db.artifacts.get(command.artifactId))!;
+    await db.validationReports.update(artifact.validationReportId, { projectId: "other-project" });
+    await expect(publish(db, lease, command)).rejects.toMatchObject({ code: "VALIDATION_REQUIRED" });
+    expect(await db.releases.count()).toBe(0);
+  });
   it("atomically publishes once and retries return the same release", async () => {
     const cmd = await publication();
     const first = await publish(db, lease, cmd);
@@ -279,6 +301,10 @@ describe("only explicit publishing creates versions", () => {
     expect(await db.releases.count()).toBe(1);
     expect((await db.projects.get(project.id))?.nextReleaseNumber).toBe(2);
     expect((await resolvePublished(db, project.id)).release.id).toBe(first.id);
+  });
+  it("preserves an explicitly empty release summary instead of replacing it at commit", async () => {
+    const command = { ...await publication(), summary: "" };
+    expect((await publish(db, lease, command)).summary).toBe("");
   });
   it("does not publish on writes or checkpoints and refuses identical releases", async () => {
     const cmd = await publication();

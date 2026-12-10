@@ -21,7 +21,7 @@ export async function resolveDraftPreview(
         artifact.validationReportId,
       );
       if (
-        artifact.runtimeProtocolVersion === 1 &&
+        artifact.runtimeProtocolVersion === 2 &&
         report?.passed &&
         report.projectId === projectId &&
         report.sourceHash === artifact.sourceHash &&

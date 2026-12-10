@@ -17,10 +17,11 @@ const api = {
       controller = new AbortController();
     jobs.set(id, controller);
     try {
-      return await exportProjectPackage(db, projectId, {
+      const blob = await exportProjectPackage(db, projectId, {
         includeAppData,
         signal: controller.signal,
       });
+      return { blob, createdAt: Date.now() };
     } finally {
       jobs.delete(id);
       db.close();
@@ -30,7 +31,7 @@ const api = {
     const staging = new ToolboxDatabase(`flash-review-${crypto.randomUUID()}`);
     try {
       const result = await api.run(staging.name, id, archive);
-      if (result instanceof Blob) throw new Error("Unexpected backup result");
+      if ("blob" in result) throw new Error("Unexpected backup result");
       return {
         names: result.projects.map((project) => project.name),
         inputs: result.inputs,

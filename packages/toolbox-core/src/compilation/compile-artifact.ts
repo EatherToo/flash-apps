@@ -325,7 +325,7 @@ export async function compileArtifact(
     manifest,
     buildProfile: BUILD_PROFILE,
     dependencyLock: structuredClone(snapshot.draft.dependencyLock),
-    runtimeProtocolVersion: 1,
+    runtimeProtocolVersion: 2,
     html,
     css: stylesheet,
     javascript: finalJs,

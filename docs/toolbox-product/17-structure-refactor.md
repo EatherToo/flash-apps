@@ -15,6 +15,9 @@
 | 产品 `agent.ts` 多职责 | `generation/` 的工具/提示词/预算/提交/对账/会话装配 |
 | `storage.ts` 多职责 | `projects/` 用例与 `persistence/` Blob/schema/行类型 |
 | 工具投影重复关联事件 | `execution/tool-projection.ts` 统一关联；时间线、实时 reducer、差异查询分离 |
+| 发布按钮条件与事务校验分离 | `projects/publish-readiness.ts` 纯就绪投影，Contracts 原因 DTO；编辑页原子查询证据并渲染原因，发布事务重新查询和 fencing |
+| 应用墙、预览、输入及发布交互改进 | `projects/` 副本、排列、撤销与测试数据用例；`inputs/` 持久取回意图；`models/` 内存凭据就绪；`archives/` 备份覆盖范围；页面相邻组件与 editor/chat/settings/runtime 组合 |
+| 数据变化与导出覆盖范围 | `persistence/backup-tracking.ts` 以 Dexie dbcore 扩充原生写事务 settings store 并原子写 token；无内容镜像或新缓存框架。`archives/backup-reminder.ts` 只依据快照水位及导出收据判断提醒 |
 | `artifact.ts` 编译与语言策略混合 | `compilation/` 编排、路径、语言策略、Hash 和依赖目录 |
 | 运行器夹杂计算任务状态 | `runtime/` 挂载、计算会话、能力代理、文件会话、应用数据 |
 | 归档 schema/IO/校验/持久化混合 | `archives/` 格式、读取、校验、导出与原子导入用例 |

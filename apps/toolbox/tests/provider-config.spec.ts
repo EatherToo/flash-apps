@@ -49,8 +49,8 @@ test("bounds a long model menu and scrolls to select the final model on desktop 
   await page.route("**/__verification/provider/v1/models", (route) =>
     route.fulfill({
       json: {
-        data: Array.from({ length: 100 }, (_, index) => ({
-          id: `model-${index}`,
+        data: Array.from({ length: 1000 }, (_, index) => ({
+          id: `provider:model:${index}`,
           name: `Model ${index}`,
         })),
       },
@@ -63,7 +63,7 @@ test("bounds a long model menu and scrolls to select the final model on desktop 
     .fill("http://127.0.0.1:5173/__verification/provider/v1");
   await page.getByLabel("API Key", { exact: true }).fill("test-key");
   await page.getByRole("button", { name: "保存服务", exact: true }).click();
-  await expect(page.getByText(/自动填充 100 个模型/)).toBeVisible();
+  await expect(page.getByText(/自动填充 1000 个模型/)).toBeVisible();
   await page
     .getByRole("navigation", { name: "主导航" })
     .getByRole("link", { name: "新建应用", exact: true })
@@ -74,8 +74,8 @@ test("bounds a long model menu and scrolls to select the final model on desktop 
   ]) {
     await page.setViewportSize(viewport);
     await page.getByLabel("选择模型").click();
-    const menu = page.locator(".model-menu"),
-      scroll = menu.locator("[data-radix-select-viewport]");
+    const menu = page.locator(".model-search-popover"),
+      scroll = menu.locator("[cmdk-list]");
     const box = await menu.boundingBox();
     expect(box!.height).toBeLessThanOrEqual(360);
     expect(box!.y).toBeGreaterThanOrEqual(0);
@@ -88,9 +88,15 @@ test("bounds a long model menu and scrolls to select the final model on desktop 
     await scroll.evaluate((element) => {
       element.scrollTop = element.scrollHeight;
     });
-    await page.getByRole("option", { name: "Model 99", exact: true }).click();
-    await expect(page.getByLabel("选择模型")).toContainText("Model 99");
+    await page.getByRole("option", { name: "Model 999", exact: true }).click();
+    await expect(page.getByLabel("选择模型")).toContainText("Model 999");
   }
+  await page.getByLabel("选择模型").click();
+  await page.getByLabel("搜索模型").fill("provider:model:998");
+  await expect(page.getByRole("option")).toHaveCount(1);
+  await page.getByLabel("搜索模型").press("ArrowDown");
+  await page.getByLabel("搜索模型").press("Enter");
+  await expect(page.getByLabel("选择模型")).toContainText("Model 998");
 });
 test("loads the full model catalog from endpoint and key, defaults to Responses, and generates without manual model fields", async ({
   page,

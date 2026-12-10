@@ -28,6 +28,8 @@ export class AppDataService {
     private binding: AppDataBinding,
   ) {
     const ns = binding.namespace;
+    if (ns.startsWith("preview:"))
+      invariant(ns.startsWith(`preview:${binding.projectId}:`) && /^[0-9]+:data:[a-zA-Z0-9-]+$/.test(ns.slice(`preview:${binding.projectId}:`.length)), "NAMESPACE_DENIED", "测试数据绑定必须包含世代。");
     invariant(
       ns.startsWith(`published:${binding.projectId}:schema:`) ||
         ns.startsWith(`preview:${binding.projectId}:`) ||
@@ -52,6 +54,12 @@ export class AppDataService {
       "PROJECT_NOT_FOUND",
       "应用不存在或已被删除。",
     );
+    if (this.binding.namespace.startsWith("preview:")) {
+      const epoch = this.binding.namespace.slice(`preview:${this.binding.projectId}:`.length).split(":")[0]!;
+      const state = await this.db.settings.get(`preview-data:${this.binding.projectId}:${epoch}`);
+      invariant((state?.value as { version?: number; namespace?: string })?.version === 1 &&
+        (state!.value as { namespace: string }).namespace === this.binding.namespace, "PREVIEW_EXPIRED", "测试数据已被重置，请重新加载预览。");
+    }
   }
   async get(key: string): Promise<{ value: unknown; revision: number } | null> {
     keyCheck(key);
@@ -135,7 +143,7 @@ export class AppDataService {
       method === "remove" ? 0 : textBytes(JSON.stringify(input.value));
     return this.db.transaction(
       "rw",
-      [this.db.projects, this.db.appRecords, this.db.appOperations],
+      [this.db.projects, this.db.appRecords, this.db.appOperations, this.db.settings],
       async () => {
         await this.authorize(true);
         const duplicate = await this.db.appOperations.get(id);

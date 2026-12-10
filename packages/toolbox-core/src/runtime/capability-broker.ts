@@ -147,13 +147,13 @@ export class CapabilityBroker {
             );
           }
         }
-        return { protocol: 1, requestId: request.requestId, ok: true, value };
+        return { protocol: 2, requestId: request.requestId, ok: true, value };
       } finally {
         this.active--;
       }
     } catch (error) {
       return {
-        protocol: 1,
+        protocol: 2,
         requestId,
         ok: false,
         error: {

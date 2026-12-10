@@ -17,6 +17,7 @@ import type { EditorLease } from "./editor-lease";
 import { checkpointFrom, restoreCheckpoint } from "./checkpoints";
 import { readSnapshot } from "./snapshots";
 import { artifactContentHash } from "../compilation/artifact-integrity";
+import { projectPublishReadiness } from "./publish-readiness";
 
 export interface PublishCommand {
   operationId: string;
@@ -141,11 +142,6 @@ export async function publish(
         "PUBLISH_CONFLICT",
         "当前发布已发生变化。",
       );
-      invariant(
-        draft.generationState === "idle",
-        "RUN_ACTIVE",
-        "请先等待生成完成或处理恢复状态。",
-      );
       const pending = await db.submissions
         .where("projectId")
         .equals(project.id)
@@ -155,39 +151,43 @@ export async function publish(
             s.status === "accepted" ||
             s.status === "interrupted",
         )
-        .count();
-      invariant(!pending, "INPUT_PENDING", "请先处理待发送或中断的需求。");
+        .toArray();
       const artifact = await db.artifacts.get(command.artifactId);
-      invariant(
-        artifact?.projectId === project.id &&
-          artifact.sourceHash === draft.contentHash,
-        "ARTIFACT_STALE",
-        "运行产物与草稿不一致。",
-      );
-      const report = await db.validationReports.get(
-        artifact.validationReportId,
-      );
-      invariant(
-        report?.passed &&
-          report.sourceHash === draft.contentHash &&
-          report.policyVersion === POLICY_VERSION &&
-          report.buildProfile === BUILD_PROFILE,
-        "VALIDATION_REQUIRED",
-        "产物尚未通过当前检查。",
-      );
-      const loaded = await db.runtimeChecks.get(artifact.id);
-      invariant(
-        loaded?.sourceHash === draft.contentHash,
-        "PREVIEW_REQUIRED",
-        "请先打开当前草稿预览并确认加载正常。",
-      );
-      if (project.currentReleaseId) {
-        const current = await db.releases.get(project.currentReleaseId);
+      const report = artifact
+        ? await db.validationReports.get(artifact.validationReportId)
+        : undefined;
+      const loaded = artifact ? await db.runtimeChecks.get(artifact.id) : undefined;
+      const current = project.currentReleaseId
+        ? await db.releases.get(project.currentReleaseId)
+        : undefined;
+      const readiness = projectPublishReadiness({
+        databaseOutdated: false, ownsEditor: true, running: false,
+        preparing: false, queried: true, fileCount: snapshot.files.length,
+        draft, current, artifact, report, loaded, inputs: pending,
+      });
+      const errors = {
+        recovery: ["RUN_ACTIVE", "请先处理恢复状态。"],
+        running: ["RUN_ACTIVE", "请先等待生成完成。"],
+        inputs_pending: ["INPUT_PENDING", "请先处理待发送或中断的需求。"],
+        empty: ["VALIDATION_REQUIRED", "尚无可发布内容。"],
+        validation_required: ["VALIDATION_REQUIRED", "产物尚未通过当前检查。"],
+        preview_required: ["PREVIEW_REQUIRED", "请先打开当前草稿预览并确认加载正常。"],
+        preview_failed: ["PREVIEW_REQUIRED", "当前预览加载失败。"],
+        no_changes: ["NO_CHANGES", "没有可发布的新改动。"],
+      } as const;
+      if (!readiness.ready) {
+        // Preserve the more specific stale-artifact conflict at the command boundary.
         invariant(
-          current?.contentHash !== draft.contentHash,
-          "NO_CHANGES",
-          "没有可发布的新改动。",
+          readiness.primary?.code !== "validation_required" ||
+            (artifact?.projectId === project.id && artifact.sourceHash === draft.contentHash),
+          "ARTIFACT_STALE", "运行产物与草稿不一致。",
         );
+        const error = errors[readiness.primary!.code as keyof typeof errors];
+        invariant(error, "PUBLISH_NOT_READY", "当前状态尚不可发布，请重新检查。");
+        throw new ProductError(error[0], error[1]);
+      }
+      invariant(artifact, "ARTIFACT_STALE", "运行产物不存在。");
+      if (project.currentReleaseId) {
         const currentArtifact = current
           ? await db.artifacts.get(current.artifactId)
           : undefined;
@@ -206,9 +206,7 @@ export async function publish(
         artifactId: artifact.id,
         sourceCheckpointId: checkpoint.id,
         contentHash: draft.contentHash,
-        summary:
-          command.summary.trim() ||
-          (project.nextReleaseNumber === 1 ? "首次发布" : "更新应用"),
+        summary: command.summary.trim(),
         createdAt: Date.now(),
         operationId: command.operationId,
       };
@@ -294,7 +292,7 @@ export async function resolvePublished(
           report.sourceHash === artifact.sourceHash &&
           report.buildProfile === artifact.buildProfile &&
           report.policyVersion === POLICY_VERSION &&
-          artifact.runtimeProtocolVersion === 1 &&
+          artifact.runtimeProtocolVersion === 2 &&
           artifact.sourceHash === release.contentHash &&
           checkpoint?.projectId === projectId &&
           checkpoint.contentHash === release.contentHash,

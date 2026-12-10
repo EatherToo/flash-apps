@@ -26,6 +26,8 @@ PublishService 是少量产品事务编排：数据操作直接复用 Dexie tran
 
 用户预览确认是明确操作，不能被自动化“ready”消息替代。需要用户授权新增能力时，在发布确认列出能力变化；正常无新增风险时不堆叠多层确认。
 
+当前实现通过 Core `projects/publish-readiness.ts` 统一投影发布就绪。编辑页在同一只读事务查询草稿、当前发布、报告、加载证据及所有 pending/accepted/interrupted 输入；顶栏显示首要原因，“查看详情”列出全部阻塞项和对应入口。查询未知显示正在检查，预览明确失败与未加载分别表达，队列与需处理输入分开计数。确认弹窗共用该投影，事务失败保留说明；预检查不代替发布事务的最终查询与 fencing。实现与验收见 [改进 01](improvements/01-publish-readiness.md)。
+
 ## 3. 发布过程与竞态
 
 ```mermaid

@@ -11,14 +11,17 @@ export async function loadFileChangePreview(
 ): Promise<FileChangePreview[]> {
   const operation = await db.operations.get(`${projectId}:${invocationId}`);
   if (!operation?.fileChanges) return [];
+  return loadFileReferencesPreview(db, operation.fileChanges);
+}
+export async function loadFileReferencesPreview(db: ToolboxDatabase, changes: readonly { path: string; beforeBlobId?: string; afterBlobId?: string }[]): Promise<FileChangePreview[]> {
   const result: FileChangePreview[] = [];
   let remaining = 64000;
-  for (const change of operation.fileChanges.slice(0, 20)) {
-    const after = await db.blobs.get(change.afterBlobId),
+  for (const change of changes.slice(0, 20)) {
+    const after = change.afterBlobId ? await db.blobs.get(change.afterBlobId) : undefined,
       before = change.beforeBlobId
         ? await db.blobs.get(change.beforeBlobId)
         : undefined;
-    if (!after || (change.beforeBlobId && !before)) {
+    if ((change.afterBlobId && !after) || (change.beforeBlobId && !before)) {
       result.push({
         path: change.path,
         added: 0,
@@ -37,7 +40,7 @@ export async function loadFileChangePreview(
       )
         throw new Error("文件变更内容校验失败。");
     const oldText = before ? await before.data.text() : "",
-      newText = await after.data.text();
+      newText = after ? await after.data.text() : "";
     const changes = diffLines(oldText, newText, {
       timeout: 50,
       maxEditLength: 4000,

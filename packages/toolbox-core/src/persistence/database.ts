@@ -14,6 +14,7 @@ import type {
   ProviderConfig,
 } from "@flash/toolbox-contracts";
 import { installBinaryStorage } from "./binary-storage";
+import { installBackupTracking } from "./backup-tracking";
 import type {
   WriterRow,
   OperationRow,
@@ -50,7 +51,7 @@ export class ToolboxDatabase extends Dexie {
   conversationArchives!: Table<ConversationArchive, string>;
   constructor(name = "flash-toolbox") {
     super(name);
-    this.version(1).stores({
+    this.version(2).stores({
       projects: "id, updatedAt, lastOpenedAt, deletedAt",
       drafts: "id, &projectId, contentHash",
       draftFiles: "[draftId+path], draftId, blobId",
@@ -75,5 +76,6 @@ export class ToolboxDatabase extends Dexie {
       conversationArchives: "id, projectId, createdAt",
     });
     installBinaryStorage(this);
+    installBackupTracking(this);
   }
 }

@@ -4,6 +4,9 @@ import type { BackupWorker } from "./workers/backup.worker";
 import { database } from "./infrastructure/app-context";
 import { downloadBlob, errorText } from "./infrastructure/browser-utils";
 import { useProductUI } from "./ui-state";
+import { useLiveQuery } from "dexie-react-hooks";
+import { recordWorkspaceExport, readBackupCoverage } from "@flash/toolbox-core";
+import type { WorkspaceBackupCoverage } from "@flash/toolbox-contracts";
 
 export function WorkspaceBackup() {
   const [busy, setBusy] = useState(false),
@@ -18,6 +21,8 @@ export function WorkspaceBackup() {
   const upload = useRef<HTMLInputElement>(null);
   const job = useRef<{ cancel(): void } | undefined>(undefined);
   const ui = useProductUI();
+  const lastExport = useLiveQuery(async () => (await database.settings.get("backup:workspace:last-export"))?.value as WorkspaceBackupCoverage | undefined);
+  const currentCoverage = useLiveQuery(() => readBackupCoverage(database, lastExport?.includeConversations ?? false), [lastExport?.includeConversations]);
   useEffect(() => () => job.current?.cancel(), []);
   async function run(archive?: Blob, confirmed = false) {
     if (busy) return;
@@ -46,12 +51,14 @@ export function WorkspaceBackup() {
         archive,
         includeConversations,
       );
-      if (result instanceof Blob)
+      if ("blob" in result) {
         downloadBlob(
-          result,
+          result.blob,
           `flash-workspace-${new Date().toISOString().slice(0, 10)}.zip`,
         );
-      else {
+        try { await recordWorkspaceExport(database, result.coverage); }
+        catch { setError("文件已准备并发起下载，但导出记录未保存，请确认文件已保存。"); }
+      } else {
         setReview(undefined);
         ui.notify(
           `已恢复 ${result.projects.length} 个新草稿和 ${result.inputs} 条待发输入；请检查后使用。`,
@@ -69,6 +76,8 @@ export function WorkspaceBackup() {
   return (
     <section className="workspace-backup">
       <h3>工作区备份</h3>
+      <p>{lastExport ? `上次生成工作区备份：${new Date(lastExport.createdAt).toLocaleString()} · ${lastExport.includeConversations ? "包含" : "未包含"}对话归档` : "尚未记录工作区备份导出"}</p>
+      {lastExport && currentCoverage && Object.entries(currentCoverage.tokens).some(([key, token]) => lastExport.tokens[key] !== token) && <p>上次导出覆盖范围之外仍有新修改，文件不会自动更新。</p>}
       <p>
         包含所有应用、应用使用数据和待发图片输入。备份未加密，请妥善保存。模型凭据不包含在内。
       </p>

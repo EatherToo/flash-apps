@@ -1,4 +1,4 @@
-import { invariant, sha256, ProductError } from "@flash/toolbox-contracts";
+import { invariant, sha256, ProductError, editorSelectionSchema } from "@flash/toolbox-contracts";
 import type { Artifact } from "@flash/toolbox-contracts";
 import { ToolboxDatabase } from "../persistence/database";
 import { CapabilityBroker } from "./capability-broker";
@@ -6,6 +6,7 @@ import { recordRuntimeLoaded } from "../projects/publishing";
 import { FileCapabilitySession } from "./file-session";
 import type { RuntimeMountOptions } from "./types";
 import { ComputationSession } from "./computation-session";
+import { sanitizeRepairText } from "../execution/repair-context";
 export async function mountRuntime(
   db: ToolboxDatabase,
   options: RuntimeMountOptions,
@@ -14,9 +15,14 @@ export async function mountRuntime(
   dispose(): void;
   cancelComputations(): void;
   loaded: Promise<void>;
+  startSelection(): void;
+  stopSelection(): void;
 }> {
   const instanceId = crypto.randomUUID(),
     nonce = crypto.randomUUID();
+  invariant(options.artifact.runtimeProtocolVersion === 2, "RUNTIME_PROTOCOL", "运行协议不匹配，请使用当前构建重新检查应用。");
+  const editorEnabled = options.dataNamespace.startsWith(`preview:${options.artifact.projectId}:`) && !options.readonly;
+  let selectionNonce: string | null = null;
   const url = new URL(options.runtimeUrl);
   invariant(
     url.origin !== location.origin,
@@ -107,16 +113,38 @@ export async function mountRuntime(
   channel.port1.onmessage = (event) => {
     if (disposed) return;
     const data = event.data;
+    if (data?.type === "editor.selection") {
+      if (!editorEnabled || !selectionNonce || data.instanceId !== instanceId || data.nonce !== selectionNonce) return;
+      const parsed = editorSelectionSchema.safeParse(data);
+      if (editorEnabled && selectionNonce && parsed.success && parsed.data.instanceId === instanceId && parsed.data.nonce === selectionNonce) {
+        selectionNonce = null;
+        const target = parsed.data.payload.target;
+        options.onSelection?.({ ...parsed.data.payload, target: { ...target, label: sanitizeRepairText(target.label).slice(0, 160), role: sanitizeRepairText(target.role).slice(0, 80) }, artifactId: options.artifact.id, sourceHash: options.artifact.sourceHash });
+      }
+      return;
+    }
+    if (data?.type === "editor.cancelled") {
+      if (data.instanceId === instanceId && data.payload?.nonce === selectionNonce) { selectionNonce = null; options.onSelectionCancelled?.(); }
+      return;
+    }
+    if (data?.type === "runtime.escape" && data.instanceId === instanceId) { options.onEscape?.(); return; }
     if (data?.type && data.instanceId === instanceId) {
-      if (data.type === "runtime.ready" && data.payload?.nonce === nonce) {
+      if (data.type === "runtime.ready" && data.payload?.nonce === nonce && data.payload.protocol !== 2) {
+        fail("运行协议不匹配，请刷新平台和运行壳，使用同一份当前构建。");
+        return;
+      }
+      if (data.type === "runtime.ready" && data.payload?.nonce === nonce && data.payload.protocol === 2) {
         options.onEvent?.({ type: "ready", instanceId });
         channel.port1.postMessage({
           type: "runtime.mount",
+          protocol: 2,
+          instanceId,
           payload: {
             html: options.artifact.html,
             css: options.artifact.css,
             javascript: options.artifact.javascript,
             resources,
+            editor: editorEnabled,
           },
         });
       } else if (data.type === "runtime.loaded") {
@@ -156,7 +184,7 @@ export async function mountRuntime(
     () => {
       if (!disposed)
         frame.contentWindow?.postMessage(
-          { type: "flash.runtime.init", nonce, instanceId },
+          { type: "flash.runtime.init", protocol: 2, nonce, instanceId },
           "*",
           [channel.port2],
         );
@@ -168,17 +196,27 @@ export async function mountRuntime(
   return {
     instanceId,
     loaded,
+    startSelection() {
+      invariant(editorEnabled && !disposed, "EDITOR_SELECTION_DENIED", "仅当前草稿预览支持位置选取。");
+      selectionNonce = crypto.randomUUID();
+      channel.port1.postMessage({ type: "editor.select.start", protocol: 2, instanceId, nonce: selectionNonce });
+    },
+    stopSelection() {
+      selectionNonce = null;
+      channel.port1.postMessage({ type: "editor.select.stop", protocol: 2, instanceId });
+    },
     cancelComputations() {
       computations.cancel();
     },
     dispose() {
       if (disposed) return;
       disposed = true;
+      selectionNonce = null;
       clearTimeout(timer);
       broker.dispose();
       files.dispose();
       computations.clear();
-      channel.port1.postMessage({ type: "runtime.dispose" });
+      channel.port1.postMessage({ type: "runtime.dispose", protocol: 2, instanceId });
       channel.port1.close();
       channel.port2.close();
       frame.remove();
