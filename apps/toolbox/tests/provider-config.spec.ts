@@ -4,6 +4,8 @@ test("shows public reasoning and file proposals while receiving the actual SDK s
 }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "模型与本地数据" }).click();
+  await page.getByRole("button", { name: "添加模型供应商", exact: true }).click();
+  await page.getByLabel("服务名称", { exact: true }).fill("Local fixture");
   await page
     .getByLabel("服务地址", { exact: true })
     .fill("http://127.0.0.1:5173/__verification/provider/v1");
@@ -58,6 +60,8 @@ test("bounds a long model menu and scrolls to select the final model on desktop 
   );
   await page.goto("/");
   await page.getByRole("button", { name: "模型与本地数据" }).click();
+  await page.getByRole("button", { name: "添加模型供应商", exact: true }).click();
+  await page.getByLabel("服务名称", { exact: true }).fill("Local fixture");
   await page
     .getByLabel("服务地址", { exact: true })
     .fill("http://127.0.0.1:5173/__verification/provider/v1");
@@ -119,6 +123,8 @@ test("loads the full model catalog from endpoint and key, defaults to Responses,
   );
   await page.goto("/");
   await page.getByRole("button", { name: "模型与本地数据" }).click();
+  await page.getByRole("button", { name: "添加模型供应商", exact: true }).click();
+  await page.getByLabel("服务名称", { exact: true }).fill("Local fixture");
   await expect(page.getByLabel("接口协议")).toHaveValue("openai-responses");
   await expect(page.getByLabel("模型 ID", { exact: true })).toBeHidden();
   await page
@@ -185,6 +191,8 @@ test("keeps an existing Chat Completions configuration unchanged until explicitl
   });
   await page.goto("/");
   await page.getByRole("button", { name: "模型与本地数据" }).click();
+  await page.getByRole("button", { name: "添加模型供应商", exact: true }).click();
+  await page.getByLabel("服务名称", { exact: true }).fill("Local fixture");
   await page.getByLabel("接口协议").selectOption("openai");
   await page
     .getByLabel("服务地址", { exact: true })
@@ -196,17 +204,17 @@ test("keeps an existing Chat Completions configuration unchanged until explicitl
     .getByRole("navigation", { name: "主导航" })
     .getByRole("link", { name: "新建应用", exact: true })
     .click();
-  await expect(
-    page.getByRole("button", { name: "当前模型服务协议" }),
-  ).toHaveText("Chat Completions");
-  await page.getByRole("button", { name: "当前模型服务协议" }).click();
+  await page.getByLabel("选择模型").click();
+  await page.getByRole("button", { name: "配置模型服务", exact: true }).click();
+  await page.getByRole("button", { name: "编辑 Local fixture", exact: true }).click();
   await expect(page.getByLabel("接口协议")).toHaveValue("openai");
   await page.getByLabel("接口协议").selectOption("openai-responses");
   await page.getByLabel("API Key", { exact: true }).fill("test-key");
   await page.getByRole("button", { name: "保存服务", exact: true }).click();
-  await expect(
-    page.getByRole("button", { name: "当前模型服务协议" }),
-  ).toHaveText("Responses");
+  await expect.poll(() => page.evaluate(async () => {
+    const { database } = await import("/src/product/infrastructure/app-context.ts");
+    return (await database.providers.toArray())[0]!.protocol;
+  })).toBe("openai-responses");
   await page.getByLabel("创建应用的想法").fill("显式切换后使用 Responses");
   await page.getByRole("button", { name: "创建应用", exact: true }).click();
   await expect(
@@ -255,6 +263,8 @@ test("truncated Responses output gives an actionable message and never executes 
   });
   await page.goto("/");
   await page.getByRole("button", { name: "模型与本地数据" }).click();
+  await page.getByRole("button", { name: "添加模型供应商", exact: true }).click();
+  await page.getByLabel("服务名称", { exact: true }).fill("Local fixture");
   await page
     .getByLabel("服务地址", { exact: true })
     .fill("http://127.0.0.1:5173/__verification/provider/v1");

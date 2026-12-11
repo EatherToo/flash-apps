@@ -24,6 +24,7 @@ test.beforeEach(() => {
 async function configure(page: Page, outputTokens: number) {
   await page.goto("/");
   await page.getByRole("button", { name: "模型与本地数据" }).click();
+  await page.getByRole("button", { name: "添加模型供应商", exact: true }).click();
   await page
     .getByLabel("服务名称", { exact: true })
     .fill("Real lifecycle provider");

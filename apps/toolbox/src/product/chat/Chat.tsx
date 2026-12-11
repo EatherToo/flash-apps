@@ -8,6 +8,7 @@ import {
 } from "react";
 import {
   AssistantRuntimeProvider,
+  AuiIf,
   useExternalStoreRuntime,
   ComposerPrimitive,
   ThreadPrimitive,
@@ -21,7 +22,7 @@ import type {
   ExternalThreadQueueAdapter,
 } from "@assistant-ui/react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { ArrowUp, Plus, Square, X } from "lucide-react";
+import { ArrowUp, LoaderCircle, Plus, Square, X } from "lucide-react";
 import type { Message } from "@flash/agent-loop";
 import type { InputDraft } from "@flash/toolbox-contracts";
 import { database, credentials } from "../infrastructure/app-context";
@@ -432,15 +433,6 @@ export function Chat(props: ChatProps) {
                   components={{ UserMessage, AssistantMessage }}
                 />
                 {!props.timeline && <ToolSteps steps={props.toolSteps ?? []} />}
-                {props.running && (
-                  <div className="response-status">
-                    {props.reasoningDelta
-                      ? "正在接收思考摘要…"
-                      : props.delta
-                        ? "正在回复…"
-                        : "模型正在处理请求…"}
-                  </div>
-                )}
               </ThreadPrimitive.Viewport>
             )}
             {failure && (
@@ -551,31 +543,18 @@ export function Chat(props: ChatProps) {
                         selection={props.selection}
                         disabled={props.running || !!props.queued?.length}
                       />
-                      {props.selection && (
-                        <button
-                          type="button"
-                          className="composer-protocol"
-                          title="当前模型服务的实际协议；点击打开设置切换"
-                          aria-label="当前模型服务协议"
-                          disabled={props.running}
-                          onClick={() => ui.setSettingsOpen(true)}
-                        >
-                          {props.selection.provider.protocol ===
-                          "openai-responses"
-                            ? "Responses"
-                            : props.selection.provider.protocol === "openai"
-                              ? "Chat Completions"
-                              : "Anthropic"}
-                        </button>
-                      )}
                       {props.running && (
                         <ComposerPrimitive.Cancel
                           className="stop-button"
                           aria-label="停止生成"
+                          aria-busy="true"
+                          title="正在生成，点击停止"
                         >
-                          <Square size={13} fill="currentColor" />
+                          <LoaderCircle className="stop-progress execution-spin" size={24} aria-hidden="true" />
+                          <Square size={10} fill="currentColor" aria-hidden="true" />
                         </ComposerPrimitive.Cancel>
                       )}
+                      <AuiIf condition={(state) => !props.running || !!state.composer.text.trim() || state.composer.attachments.length > 0}>
                       <ComposerPrimitive.Send
                         className="send-button"
                         aria-label={
@@ -588,6 +567,7 @@ export function Chat(props: ChatProps) {
                       >
                         <ArrowUp size={18} />
                       </ComposerPrimitive.Send>
+                      </AuiIf>
                     </div>
                   </div>
                 </div>

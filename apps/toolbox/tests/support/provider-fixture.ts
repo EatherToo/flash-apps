@@ -13,6 +13,7 @@ export async function configureFixtureProvider(
 ) {
   await page.goto("/");
   await page.getByRole("button", { name: "模型与本地数据" }).click();
+  await page.getByRole("button", { name: "添加模型供应商", exact: true }).click();
   await page.getByLabel("服务名称", { exact: true }).fill(options.name);
   await page
     .getByLabel("服务地址", { exact: true })

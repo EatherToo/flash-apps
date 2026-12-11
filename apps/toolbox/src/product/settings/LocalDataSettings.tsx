@@ -191,22 +191,6 @@ export function LocalDataSettings({
           }
         }}
       />
-      {providers.map((provider) => (
-        <div className="provider-cleanup" key={provider.id}>
-          <span>{provider.name}</span>
-          <button
-            className="icon-button"
-            title="删除服务配置"
-            aria-label={`删除服务 ${provider.name}`}
-            onClick={async () => {
-              await forgetProviderCredentials(provider.id);
-              await database.providers.delete(provider.id);
-            }}
-          >
-            <Trash2 size={14} />
-          </button>
-        </div>
-      ))}
     </section>
   );
 }

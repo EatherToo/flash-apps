@@ -2,6 +2,7 @@ import { expect, test } from "./browser-fixtures";
 import type { Page } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 import { configureFixtureProvider } from "./support/provider-fixture";
+import { loadedBrowserModuleUrl } from "./support/browser-modules";
 const core = `/@fs${fileURLToPath(new URL("../../../packages/toolbox-core/src/index.ts", import.meta.url))}`;
 async function configure(page: Page) {
   await configureFixtureProvider(page, { name: "Improvement fixture", modelName: "Improvement model", checkImages: true });
@@ -181,7 +182,9 @@ test("library menus pin, filter, rename with CAS and duplicate without a model r
   await page.getByRole("button", { name: "Alpha的操作" }).click();
   await page.getByRole("menuitem", { name: "置顶", exact: true }).click();
   await expect(page.locator(".product-card").first()).toContainText("Alpha");
-  await page.getByLabel("应用排序").selectOption("name");
+  await page.getByRole("combobox", { name: "应用排序" }).click();
+  await page.getByRole("option", { name: "名称", exact: true }).click();
+  await expect(page.getByRole("combobox", { name: "应用排序" })).toHaveText("名称");
   await page.getByLabel("搜索应用").fill("Beta");
   await expect(page.locator(".product-card")).toHaveCount(1);
   await page.getByRole("button", { name: "清空搜索", exact: true }).click();
@@ -204,13 +207,30 @@ test("library menus pin, filter, rename with CAS and duplicate without a model r
 });
 test("preview CSS widths and expanded layout keep one runtime and selection does not execute application clicks", async ({ page }) => {
   await generate(page);
+  const header = page.locator(".preview-header");
+  await expect(header.getByRole("tab", { name: "应用预览", exact: true })).toBeVisible();
+  await expect(header.getByRole("combobox", { name: "预览尺寸" })).toBeVisible();
+  await header.getByRole("combobox", { name: "预览尺寸" }).hover();
+  await expect(page.getByRole("tooltip", { name: "切换预览尺寸" })).toBeVisible();
+  await header.getByRole("button", { name: "预览测试数据", exact: true }).hover();
+  await expect(page.getByRole("tooltip", { name: "管理预览测试数据" })).toBeVisible();
+  await header.getByRole("button", { name: "选择预览位置", exact: true }).focus();
+  await expect(page.getByRole("tooltip", { name: "选择预览位置", exact: true })).toBeVisible();
+  await expect(page.locator(".preview-content .preview-toolbar")).toHaveCount(0);
+  for (const width of [320, 390, 520]) {
+    await page.locator(".application-preview").evaluate((node, width) => { node.style.width = `${width}px`; node.style.maxWidth = `${width}px`; }, width);
+    expect(await header.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    expect((await header.boundingBox())!.height).toBeLessThanOrEqual(53);
+  }
+  await page.locator(".application-preview").evaluate((node) => { node.style.removeProperty("width"); node.style.removeProperty("max-width"); });
   const frame = page.locator("iframe").contentFrame();
   const instance = await page.evaluate(async () => {
     const { database } = await import("/src/product/infrastructure/app-context.ts");
     return (await database.runtimeChecks.toArray())[0].instanceId;
   });
-  for (const [mode, width] of [["phone", 390], ["tablet", 768], ["desktop", 1280]] as const) {
-    await page.getByLabel("预览尺寸").selectOption(mode);
+  for (const width of [390, 768, 1280]) {
+    await page.getByRole("combobox", { name: "预览尺寸" }).click();
+    await page.getByRole("option", { name: new RegExp(String(width)) }).click();
     await expect.poll(() => frame.locator("html").evaluate(() => innerWidth)).toBe(width);
   }
   await page.getByRole("button", { name: "展开预览", exact: true }).click();
@@ -221,7 +241,8 @@ test("preview CSS widths and expanded layout keep one runtime and selection does
     const { database } = await import("/src/product/infrastructure/app-context.ts");
     return (await database.runtimeChecks.toArray())[0].instanceId;
   })).toBe(instance);
-  await page.getByLabel("预览尺寸").selectOption("auto");
+  await page.getByRole("combobox", { name: "预览尺寸" }).click();
+  await page.getByRole("option", { name: "自适应", exact: true }).click();
   await frame.getByLabel("任务内容").fill("选取不能执行添加");
   await frame.locator("body").evaluate(() => {
     const original = MessagePort.prototype.postMessage;
@@ -278,8 +299,11 @@ test("copying and resetting preview data never changes the published namespace",
     const data = new AppDataService(database, { projectId, namespace: `published:${projectId}:schema:1`, capabilities: ["appData.read", "appData.write"] });
     await data.set({ key: "todos", value: ["正式账本"], expectedRevision: null, operationId: "seed" });
   }, { core, projectId });
+  await page.getByRole("button", { name: "预览测试数据", exact: true }).click();
   await page.getByRole("button", { name: "使用当前数据的副本测试", exact: true }).click();
   await page.getByRole("button", { name: "确认复制测试数据", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "用正式数据副本替换测试数据？" })).not.toBeVisible();
+  await page.getByRole("button", { name: "预览测试数据", exact: true }).click();
   await expect(page.getByText(/测试数据副本 ·/)).toBeVisible();
   await page.getByRole("button", { name: "重置测试数据", exact: true }).click();
   await page.getByRole("button", { name: "确认重置测试数据", exact: true }).click();
@@ -350,6 +374,7 @@ test("workspace reminders have an explicit snooze and export records are written
   await page.getByRole("button", { name: "七天后再提醒", exact: true }).click();
   await expect(page.getByText("最近的修改尚未导出工作区备份。")).toHaveCount(0);
   await page.getByRole("button", { name: "模型与本地数据" }).click();
+  await page.getByRole("tab", { name: "本地数据", exact: true }).click();
   await expect(page.getByText("尚未记录工作区备份导出")).toBeVisible();
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "导出工作区备份", exact: true }).click();
@@ -460,6 +485,7 @@ test("stopping and forgetting a Key during a request preserves the composer and 
   await page.getByLabel("修改应用的想法").fill("停止后保留的新需求");
   await addImage(page);
   await page.getByRole("button", { name: "模型与本地数据" }).click();
+  await page.getByRole("tab", { name: "本地数据", exact: true }).click();
   await page.getByRole("button", { name: "停止并忘记 API Key", exact: true }).click();
   await expect(page.getByText("已停止并关闭本页相关连接，忘记本页 Key。", { exact: true })).toBeVisible();
   release();
@@ -506,6 +532,7 @@ test("forgetting a Key while session creation is pending closes that Worker and 
     return (await database.drafts.toArray())[0].sessionId;
   });
   await page.getByRole("button", { name: "模型与本地数据" }).click();
+  await page.getByRole("tab", { name: "本地数据", exact: true }).click();
   await page.getByRole("button", { name: "停止并忘记 API Key", exact: true }).click();
   await expect(page.getByText("已停止并关闭本页相关连接，忘记本页 Key。", { exact: true })).toBeVisible();
   await expect.poll(() => closedWorkers.size).toBe(1);
@@ -551,12 +578,12 @@ test("a session creation reply from a replaced credential generation cannot star
   await expect.poll(() => page.evaluate(() =>
     (window as unknown as { agentCreationGate: { captured: number } }).agentCreationGate.captured,
   )).toBe(1);
-  await page.evaluate(async () => {
-    const { database, credentials } = await import("/src/product/infrastructure/app-context.ts");
+  await page.evaluate(async (appContextUrl) => {
+    const { database, credentials } = await import(appContextUrl);
     const provider = (await database.providers.toArray())[0];
     credentials.set(provider.id, provider.baseUrl, "test-key");
     (window as unknown as { agentCreationGate: { release(): void } }).agentCreationGate.release();
-  });
+  }, await loadedBrowserModuleUrl(page, "/src/product/infrastructure/app-context.ts"));
   await expect.poll(() => closedWorkers.size).toBe(1);
   await expect(page.getByLabel("修改应用的想法")).toHaveValue("新凭据世代只在再次发送时使用");
   expect(requests).toBe(0);
@@ -601,12 +628,12 @@ for (const cancellation of ["navigation", "versionchange"] as const) {
     const baseline = await storedLifecycleState(page, projectId);
     const before = requests;
     if (!initialConnection) {
-    await page.evaluate(async () => {
-      const { database, credentials } = await import("/src/product/infrastructure/app-context.ts");
+    await page.evaluate(async (appContextUrl) => {
+      const { database, credentials } = await import(appContextUrl);
       (window as unknown as { agentCreationGate: { hold(): void } }).agentCreationGate.hold();
       const provider = (await database.providers.toArray())[0];
       credentials.set(provider.id, provider.baseUrl, "test-key");
-    });
+    }, await loadedBrowserModuleUrl(page, "/src/product/infrastructure/app-context.ts"));
     await page.getByLabel("修改应用的想法").fill("等待连接的原始需求");
     await addImage(page, "creating-input.png");
     await page.getByRole("button", { name: "发送修改想法", exact: true }).click();

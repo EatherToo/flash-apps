@@ -1,6 +1,51 @@
 import { expect, test } from "./browser-fixtures";
 import { configureFixtureProvider } from "./support/provider-fixture";
 
+test("running composer shows progress on stop and only shows send for text or attachments", async ({ page }) => {
+  await configureFixtureProvider(page, { name: "Composer fixture", modelName: "Composer model", checkImages: true });
+  await page.getByRole("button", { name: "关闭提示", exact: true }).click();
+  await page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: "新建应用", exact: true }).click();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/__verification/provider/v1/responses", async (route) => {
+    await gate;
+    await route.continue().catch(() => {});
+  });
+  try {
+    await page.getByLabel("创建应用的想法").fill("检查生成时输入框的操作");
+    await page.getByRole("button", { name: "创建应用", exact: true }).click();
+    const stop = page.getByRole("button", { name: "停止生成", exact: true });
+    const send = page.getByRole("button", { name: "加入待处理队列", exact: true });
+    await expect(stop).toBeVisible();
+    await expect(stop).toHaveAttribute("aria-busy", "true");
+    await expect(stop.locator(".stop-progress")).toBeVisible();
+    await expect(page.locator(".model-lock-reason")).toHaveCount(0);
+    await expect(page.locator(".response-status")).toHaveCount(0);
+    await expect(send).toHaveCount(0);
+    await page.locator(".chat-form").screenshot({ path: "test-results/composer-running.png" });
+    const input = page.getByLabel("修改应用的想法");
+    await input.fill("   ");
+    await expect(send).toHaveCount(0);
+    await input.fill("接下来调整配色");
+    await expect(send).toBeEnabled();
+    await input.fill("");
+    await expect(send).toHaveCount(0);
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "添加图片", exact: true }).click();
+    await (await chooser).setFiles({
+      name: "composer.png", mimeType: "image/png",
+      buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"),
+    });
+    await expect(page.getByAltText("待发送：composer.png")).toBeVisible();
+    await expect(send).toBeEnabled();
+    await page.getByRole("button", { name: "移除图片 composer.png", exact: true }).click();
+    await expect(send).toHaveCount(0);
+    await stop.click();
+    await expect(stop).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "发送修改想法", exact: true })).toBeVisible();
+  } finally { release(); }
+});
+
 test("bounds the durable queue and restores rejected text and images", async ({
   page,
 }) => {
@@ -182,6 +227,17 @@ test("keeps unsent input if credentials were lost on refresh", async ({
   await page.getByRole("button", { name: "创建应用", exact: true }).click();
   const unlock = page.getByRole("dialog", { name: "输入 Key 后可发送" });
   await expect(unlock.getByLabel("解锁服务的 API Key")).toBeVisible();
+  await expect(unlock.getByLabel("解锁服务的 API Key")).toBeFocused();
+  for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 664 }]) {
+    await page.setViewportSize(viewport);
+    const box = (await unlock.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+    expect(await unlock.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await unlock.screenshot({ path: `test-results/provider-unlock-${viewport.width}.png` });
+  }
   await unlock.getByRole("button", { name: "取消", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("API Key");
   await expect(page.getByLabel("创建应用的想法")).toHaveValue(
@@ -338,6 +394,7 @@ test("generates through the actual SDK worker, previews and atomically publishes
     .getByRole("link", { name: "我的应用", exact: true })
     .click();
   await page.getByRole("button", { name: "模型与本地数据" }).click();
+  await page.getByRole("tab", { name: "本地数据", exact: true }).click();
   await page.getByRole("checkbox", { name: /包含只读对话归档/ }).check();
   const download = page.waitForEvent("download");
   await page
@@ -357,6 +414,7 @@ test("generates through the actual SDK worker, previews and atomically publishes
     const restored = await clean.newPage();
     await restored.goto("http://127.0.0.1:5173/");
     await restored.getByRole("button", { name: "模型与本地数据" }).click();
+    await restored.getByRole("tab", { name: "本地数据", exact: true }).click();
     await restored
       .getByLabel("恢复工作区备份", { exact: true })
       .setInputFiles(backupPath!);

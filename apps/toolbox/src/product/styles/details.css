@@ -216,6 +216,7 @@
   font-size: 12px;
 }
 .stop-button {
+  position: relative;
   width: 30px;
   height: 30px;
   border-radius: 50%;
@@ -225,6 +226,14 @@
   background: var(--surface);
   color: var(--text-secondary);
   flex-shrink: 0;
+}
+.stop-button .stop-progress {
+  position: absolute;
+  inset: 3px;
+}
+.stop-button:hover {
+  background: var(--surface-hover);
+  color: var(--text);
 }
 .draft-recovery {
   padding: 16px;

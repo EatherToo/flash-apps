@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import { Link } from "react-router";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Grid2X2, Pin, Plus, Search, X } from "lucide-react";
+import { ArrowDownWideNarrow, Check, ChevronDown, Grid2X2, Pin, Plus, Search, X } from "lucide-react";
+import * as Select from "@radix-ui/react-select";
 import { projectLibrary } from "@flash/toolbox-core";
 import { database } from "./infrastructure/app-context";
 import { loadLibraryView, saveLibraryView } from "./infrastructure/preferences";
@@ -39,9 +40,24 @@ export function LibraryPage() {
     <div className="library-filter">
       {([["all", "全部应用"], ["draft", "未发布"], ["trash", "回收站"]] as const).map(([filter, label]) =>
         <button key={filter} className={view.filter === filter ? "selected" : ""} aria-pressed={view.filter === filter} onClick={() => setView({ ...view, filter })}>{label}</button>)}
-      <label>排序 <select aria-label="应用排序" value={view.sort} onChange={(e) => setView({ ...view, sort: e.target.value as typeof view.sort })}>
-        <option value="modified">最近修改</option><option value="used">最近使用</option><option value="name">名称</option>
-      </select></label>
+      <Select.Root value={view.sort} onValueChange={(sort: typeof view.sort) => setView({ ...view, sort })}>
+        <Select.Trigger className="library-sort-trigger" aria-label="应用排序">
+          <ArrowDownWideNarrow size={14} aria-hidden="true" />
+          <Select.Value />
+          <Select.Icon><ChevronDown size={14} /></Select.Icon>
+        </Select.Trigger>
+        <Select.Portal>
+          <Select.Content className="select-content library-sort-menu" position="popper" align="end" sideOffset={6} collisionPadding={12}>
+            <Select.Viewport>
+              {([["modified", "最近修改"], ["used", "最近使用"], ["name", "名称"]] as const).map(([value, label]) =>
+                <Select.Item className="select-item" key={value} value={value}>
+                  <Select.ItemText>{label}</Select.ItemText>
+                  <Select.ItemIndicator><Check size={14} /></Select.ItemIndicator>
+                </Select.Item>)}
+            </Select.Viewport>
+          </Select.Content>
+        </Select.Portal>
+      </Select.Root>
     </div>
     <div className="app-wall">{visible.map((project) => {
       const release = releaseMap.get(project.currentReleaseId ?? "");

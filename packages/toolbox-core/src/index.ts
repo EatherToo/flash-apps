@@ -58,6 +58,7 @@ export { providerReadiness, filterModelSelections } from "./models/provider-read
 export { discoverModels, discoverModelCatalog } from "./models/model-catalog";
 export {
   saveProvider,
+  setProviderVisibleModels,
   connectProviderCatalog,
 } from "./models/provider-config-service";
 export { createConfiguredAdapter } from "./models/provider-factory";

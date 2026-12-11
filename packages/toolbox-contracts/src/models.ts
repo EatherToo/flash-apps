@@ -5,6 +5,8 @@ export interface ProviderConfig {
   protocol: "openai-responses" | "openai" | "anthropic";
   baseUrl: string;
   models: ModelDescriptor[];
+  /** Optional picker exclusions. Omitted or empty means show the full catalog. */
+  hiddenModelIds?: string[];
   updatedAt: number;
 }
 export interface ModelDescriptor {
@@ -34,4 +36,5 @@ export const providerConfigSchema = z.strictObject({
     .min(1)
     .max(1000),
   updatedAt: z.number(),
+  hiddenModelIds: z.array(z.string().trim().min(1).max(200)).max(1000).optional(),
 });

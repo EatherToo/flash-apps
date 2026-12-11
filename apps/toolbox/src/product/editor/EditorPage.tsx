@@ -437,6 +437,7 @@ function EditorContent() {
       value={tab}
       onValueChange={setTab}
     >
+      <div className="preview-header">
       <Tabs.List className="app-tabs" aria-label="应用视图">
         <Tabs.Trigger value="preview">应用预览</Tabs.Trigger>
         <Tabs.Trigger value="releases">
@@ -444,10 +445,12 @@ function EditorContent() {
           发布版本
         </Tabs.Trigger>
       </Tabs.List>
-      <Tabs.Content className="preview-content" value="preview">
-        <PreviewToolbar mode={previewMode} onMode={(mode) => { setPreviewMode(mode); savePreviewMode(mode); }} expanded={expanded} onExpand={() => setExpanded((value) => !value)} />
-        <button type="button" className="button secondary small" aria-pressed={selecting} disabled={!artifact || !loaded || !lease} onClick={() => setSelecting((value) => !value)}>{selecting ? "取消位置选取（Escape）" : "选择预览位置"}</button>
+      {tab === "preview" && <PreviewToolbar mode={previewMode} onMode={(mode) => { setPreviewMode(mode); savePreviewMode(mode); }} expanded={expanded} onExpand={() => setExpanded((value) => !value)}
+        selecting={selecting} canSelect={!!artifact && !!loaded && !!lease} onSelect={() => setSelecting((value) => !value)}>
         <PreviewDataControls lease={lease} draft={draft} artifact={artifact} state={previewData} onSwitching={setSwitchingData} />
+      </PreviewToolbar>}
+      </div>
+      <Tabs.Content className="preview-content" value="preview">
         <PreviewViewport mode={previewMode}>
         {previewArtifact ? (
           <>

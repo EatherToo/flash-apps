@@ -8,6 +8,7 @@ import {
   discoverModels,
   createConfiguredAdapter,
   connectProviderCatalog,
+  setProviderVisibleModels,
 } from "./index";
 import type { ProviderConfig } from "@flash/toolbox-contracts";
 
@@ -36,6 +37,37 @@ afterEach(async () => {
   await db.delete();
 });
 describe("provider configuration and credentials", () => {
+  it("persists picker visibility without removing catalog entries or credentials", async () => {
+    const provider = config(), vault = new CredentialVault();
+    provider.models.push({ ...provider.models[0]!, id: "second-model", name: "Second model" });
+    await saveProvider(db, vault, provider, "test-key");
+    await setProviderVisibleModels(db, provider.id, ["second-model"]);
+    expect((await db.providers.get(provider.id))?.hiddenModelIds).toEqual(["vision-model"]);
+    expect((await db.providers.get(provider.id))?.models).toEqual(provider.models);
+    expect(vault.get(provider.id, provider.baseUrl)).toBe("test-key");
+    await setProviderVisibleModels(db, provider.id, []);
+    expect((await db.providers.get(provider.id))?.hiddenModelIds).toEqual(["vision-model", "second-model"]);
+    await setProviderVisibleModels(db, provider.id, provider.models.map((model) => model.id));
+    expect((await db.providers.get(provider.id))?.hiddenModelIds).toEqual([]);
+  });
+  it("rejects visibility choices outside the provider catalog without changing it", async () => {
+    const provider = config(), vault = new CredentialVault();
+    await saveProvider(db, vault, provider);
+    await expect(setProviderVisibleModels(db, provider.id, ["missing-model"])).rejects.toThrow();
+    expect(await db.providers.get(provider.id)).toMatchObject({ models: provider.models });
+    expect((await db.providers.get(provider.id))?.hiddenModelIds).toEqual([]);
+  });
+  it("preserves hidden choices when refreshing a catalog or editing service fields", async () => {
+    const provider = config(), vault = new CredentialVault();
+    await saveProvider(db, vault, provider, "test-key");
+    await setProviderVisibleModels(db, provider.id, []);
+    await saveProvider(db, vault, { ...provider, name: "Renamed provider" });
+    expect((await db.providers.get(provider.id))?.hiddenModelIds).toEqual(["vision-model"]);
+    const refreshed = await connectProviderCatalog(db, vault, { id: provider.id, baseUrl: provider.baseUrl }, new AbortController().signal,
+      async () => new Response(JSON.stringify({ data: [{ id: "vision-model" }, { id: "new-model" }] })));
+    expect((await db.providers.get(provider.id))?.hiddenModelIds).toEqual(["vision-model"]);
+    expect(refreshed.hiddenModelIds).toEqual(["vision-model"]);
+  });
   it("connects a Responses endpoint and automatically persists every returned ID and display name without keys", async () => {
     const vault = new CredentialVault(),
       id = crypto.randomUUID();

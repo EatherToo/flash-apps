@@ -16,6 +16,7 @@ async function controlled(page: Page) {
 }
 async function configure(page: Page) {
   await page.getByRole("button", { name: "模型与本地数据" }).click();
+  await page.getByRole("button", { name: "添加模型供应商", exact: true }).click();
   await page
     .getByLabel("服务名称", { exact: true })
     .fill("Upgrade local fixture");
@@ -110,6 +111,7 @@ test("two real builds never force-refresh an editor and preserve the latest inpu
     "跨标签页更新不能丢失的最后输入",
   );
   await page.getByRole("button", { name: "模型与本地数据" }).click();
+  await page.getByRole("button", { name: "编辑 Upgrade local fixture", exact: true }).click();
   await expect(page.getByLabel("API Key", { exact: true })).toHaveValue("");
 });
 test("a pending update cannot interrupt a running SDK request; leaving stops it and saves the composer", async ({

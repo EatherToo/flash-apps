@@ -210,14 +210,6 @@
   margin-left: auto;
   white-space: nowrap;
 }
-.composer-protocol {
-  font-size: 10px;
-  color: var(--text-secondary);
-  padding: 3px 5px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  white-space: nowrap;
-}
 @keyframes execution-spin {
   to {
     transform: rotate(360deg);
@@ -232,11 +224,6 @@
   }
 }
 @container (max-width:400px) {
-  .composer-protocol {
-    max-width: 72px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
   .execution-file-path {
     max-width: 110px;
   }
