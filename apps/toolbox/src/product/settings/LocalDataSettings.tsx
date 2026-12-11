@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { Upload, Trash2 } from "lucide-react";
+import { Download, ExternalLink, HardDrive, KeyRound, PackageOpen, ShieldCheck, Trash2, Upload, WifiOff } from "lucide-react";
 import {
   garbageCollectBlobs,
   runDeletionJobs,
@@ -37,67 +37,24 @@ export function LocalDataSettings({
       .catch(() => {});
   }, []);
   return (
-    <section className="local-data-settings">
+    <div className="local-data-settings">
       <WorkspaceBackup />
-      {import.meta.env.PROD && (
-        <p>
-          <a
-            href="/THIRD_PARTY_LICENSES.md"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            平台第三方开源声明
-          </a>{" "}
-          ·{" "}
-          <a
-            href="/WORKER_LICENSES.md"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Worker 第三方开源声明
-          </a>
-        </p>
-      )}
-      <p>
-        本地诊断仅包含事件类型、错误码、随机项目标识、耗时与版本，不含对话、图片、使用数据或凭据。
-      </p>
-      <button
-        className="button secondary small"
-        onClick={async () => {
-          try {
-            downloadBlob(
-              await exportDiagnostics(database),
-              "flash-diagnostics.json",
-            );
-          } catch (error) {
-            onError(errorText(error));
-          }
-        }}
-      >
-        导出上述本地诊断
-      </button>
-      <p>
-        离线时可查看本机应用和草稿；模型生成需要联网。独立运行域需另行准备，浏览器可能限制跨站离线缓存。
-      </p>
-      <a
-        className="button secondary small"
-        href={new URL("/offline.html", runtimeUrl()).href}
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        准备运行壳离线缓存
-      </a>
-      <InstallOffer placement="settings" />
-      <h3>本地数据</h3>
-      <p>应用仅保存在此浏览器中。导入的应用不会自动运行或发布。</p>
-      {storageEstimate && (
-        <p>
-          此站点约使用 {((storageEstimate.usage ?? 0) / 1024 / 1024).toFixed(1)}
-          MiB，浏览器报告配额约{" "}
-          {((storageEstimate.quota ?? 0) / 1024 / 1024).toFixed(0)}MiB。
-        </p>
-      )}
-      <button
+      <section className="settings-data-card">
+        <div className="settings-card-heading"><span className="settings-card-icon"><PackageOpen size={16} /></span><h4>应用包</h4></div>
+        <div className="settings-data-row">
+          <div className="settings-row-copy"><strong>导入单个应用</strong><p>选择 .flash.zip 应用包，导入为新草稿，不会自动运行或发布。</p></div>
+          <button type="button" className="button secondary small" onClick={() => upload.current?.click()}><Upload size={14} />导入应用包</button>
+        </div>
+      </section>
+      <section className="settings-data-card">
+        <div className="settings-card-heading"><span className="settings-card-icon"><HardDrive size={16} /></span><h4>存储管理</h4></div>
+        {storageEstimate && <div className="settings-storage-stats">
+          <div><span>此站点已使用</span><strong>{((storageEstimate.usage ?? 0) / 1024 / 1024).toFixed(1)} <small>MiB</small></strong></div>
+          <div><span>浏览器报告配额</span><strong>{((storageEstimate.quota ?? 0) / 1024 / 1024).toFixed(0)} <small>MiB</small></strong></div>
+        </div>}
+        <div className="settings-data-row">
+          <div className="settings-row-copy"><strong>清理空间</strong><p>清理未被引用的内容，保留应用和历史仍需使用的文件。</p></div>
+          <button type="button"
         className="button secondary small"
         onClick={async () => {
           try {
@@ -111,10 +68,11 @@ export function LocalDataSettings({
           }
         }}
       >
-        清理未引用内容
+        <Trash2 size={14} />清理未引用内容
       </button>
+        </div>
       {pendingDeletionCount > 0 && (
-        <button
+        <div className="settings-data-row"><div className="settings-row-copy"><strong>完成会话清理</strong><p>关闭仍在编辑的页面后，可以重试剩余清理任务。</p></div><button type="button"
           className="button secondary small"
           onClick={async () => {
             try {
@@ -130,9 +88,9 @@ export function LocalDataSettings({
           }}
         >
           重试会话清理（{pendingDeletionCount}）
-        </button>
+        </button></div>
       )}
-      <button
+        <div className="settings-data-row"><div className="settings-row-copy"><strong>持久存储</strong><p>向浏览器申请保留本地数据，仍建议定期导出备份。</p></div><button type="button"
         className="button secondary small"
         onClick={async () => {
           try {
@@ -147,17 +105,30 @@ export function LocalDataSettings({
           }
         }}
       >
-        申请持久存储
-      </button>
-      <button
-        className="button secondary small"
-        onClick={() => upload.current?.click()}
-      >
-        <Upload size={14} />
-        导入应用包
-      </button>
-      <button
-        className="button secondary small"
+        <ShieldCheck size={14} />申请持久存储
+      </button></div>
+      </section>
+      <section className="settings-data-card">
+        <div className="settings-card-heading"><span className="settings-card-icon"><WifiOff size={16} /></span><h4>离线与安装</h4></div>
+        <div className="settings-data-row">
+          <div className="settings-row-copy"><strong>准备离线使用</strong><p>离线时可查看本机应用和草稿，模型生成需要联网。运行环境需提前准备，浏览器可能限制离线缓存。</p></div>
+          <a className="button secondary small" href={new URL("/offline.html", runtimeUrl()).href} target="_blank" rel="noopener noreferrer">准备离线使用<ExternalLink size={13} /></a>
+        </div>
+        <InstallOffer placement="settings" />
+      </section>
+      <section className="settings-data-card">
+        <div className="settings-card-heading"><span className="settings-card-icon"><ShieldCheck size={16} /></span><h4>诊断与连接</h4></div>
+        <div className="settings-data-row">
+          <div className="settings-row-copy"><strong>本地诊断</strong><p>仅含事件类型、错误码、随机项目标识、耗时与版本，不含对话、图片、使用数据或凭据。</p></div>
+          <button type="button" className="button secondary small" onClick={async () => {
+            try { downloadBlob(await exportDiagnostics(database), "flash-diagnostics.json"); }
+            catch (error) { onError(errorText(error)); }
+          }}><Download size={14} />导出本地诊断</button>
+        </div>
+        <div className="settings-data-row">
+          <div className="settings-row-copy"><strong>本页模型凭据</strong><p>停止本页模型连接并忘记 API Key，之后可重新输入。</p></div>
+          <button type="button"
+        className="button secondary small settings-forget-key"
         onClick={async () => {
           try {
             for (const provider of providers) await forgetProviderCredentials(provider.id);
@@ -166,9 +137,14 @@ export function LocalDataSettings({
           } catch (error) { onError(errorText(error)); }
         }}
       >
-        <Trash2 size={14} />
+        <KeyRound size={14} />
         停止并忘记 API Key
-      </button>
+      </button></div>
+      </section>
+      {import.meta.env.PROD && <div className="settings-license-links">
+        <a href="/THIRD_PARTY_LICENSES.md" target="_blank" rel="noopener noreferrer">平台开源声明</a>
+        <a href="/WORKER_LICENSES.md" target="_blank" rel="noopener noreferrer">Worker 开源声明</a>
+      </div>}
       <input
         ref={upload}
         className="sr-only"
@@ -191,6 +167,6 @@ export function LocalDataSettings({
           }
         }}
       />
-    </section>
+    </div>
   );
 }

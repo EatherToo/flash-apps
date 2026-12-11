@@ -439,9 +439,6 @@
   .settings-actions {
     flex-wrap: wrap;
   }
-  .product-settings {
-    padding: 22px 18px;
-  }
   .product-shell .topbar {
     flex-wrap: wrap;
     height: auto;

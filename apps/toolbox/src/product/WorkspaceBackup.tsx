@@ -7,6 +7,7 @@ import { useProductUI } from "./ui-state";
 import { useLiveQuery } from "dexie-react-hooks";
 import { recordWorkspaceExport, readBackupCoverage } from "@flash/toolbox-core";
 import type { WorkspaceBackupCoverage } from "@flash/toolbox-contracts";
+import { Archive, Clock3, Download, Upload } from "lucide-react";
 
 export function WorkspaceBackup() {
   const [busy, setBusy] = useState(false),
@@ -74,35 +75,38 @@ export function WorkspaceBackup() {
     }
   }
   return (
-    <section className="workspace-backup">
-      <h3>工作区备份</h3>
-      <p>{lastExport ? `上次生成工作区备份：${new Date(lastExport.createdAt).toLocaleString()} · ${lastExport.includeConversations ? "包含" : "未包含"}对话归档` : "尚未记录工作区备份导出"}</p>
-      {lastExport && currentCoverage && Object.entries(currentCoverage.tokens).some(([key, token]) => lastExport.tokens[key] !== token) && <p>上次导出覆盖范围之外仍有新修改，文件不会自动更新。</p>}
-      <p>
-        包含所有应用、应用使用数据和待发图片输入。备份未加密，请妥善保存。模型凭据不包含在内。
+    <section className="workspace-backup settings-data-card">
+      <div className="settings-card-heading"><span className="settings-card-icon"><Archive size={16} /></span><h4>工作区备份</h4></div>
+      <p className="settings-card-description">
+        包含所有应用、应用使用数据和待发图片输入，不包含模型凭据。
       </p>
-      <label>
+      <p className="settings-backup-status"><Clock3 size={13} aria-hidden="true" /><span>{lastExport ? `上次生成工作区备份：${new Date(lastExport.createdAt).toLocaleString()} · ${lastExport.includeConversations ? "包含" : "未包含"}对话归档` : "尚未记录工作区备份导出"}</span></p>
+      {lastExport && currentCoverage && Object.entries(currentCoverage.tokens).some(([key, token]) => lastExport.tokens[key] !== token) && <p className="settings-backup-update">上次导出后仍有新修改，备份文件不会自动更新。</p>}
+      <label className="settings-backup-option">
         <input
           type="checkbox"
           checked={includeConversations}
           disabled={busy}
           onChange={(event) => setIncludeConversations(event.target.checked)}
         />
-        包含只读对话归档（请先关闭所有编辑页，不恢复执行日志或自动请求）
+        <span><span>包含只读对话归档</span><small>请先关闭所有编辑页；不恢复执行日志或自动请求。</small></span>
       </label>
+      <div className="settings-card-actions">
       <button
-        className="button secondary small"
+        type="button"
+        className="button primary small"
         disabled={busy}
         onClick={() => void run()}
       >
-        导出工作区备份
+        <Download size={14} />导出工作区备份
       </button>
       <button
+        type="button"
         className="button secondary small"
         disabled={busy}
         onClick={() => upload.current?.click()}
       >
-        恢复工作区备份
+        <Upload size={14} />恢复工作区备份
       </button>
       {busy && (
         <button
@@ -112,6 +116,8 @@ export function WorkspaceBackup() {
           取消备份操作
         </button>
       )}
+      </div>
+      <p className="settings-card-footnote">备份文件未加密，请妥善保存。</p>
       <input
         ref={upload}
         type="file"
@@ -133,7 +139,7 @@ export function WorkspaceBackup() {
             段只读对话。将创建新项目，不覆盖本机同名内容，不自动运行或发送。
           </p>
           <p>{review.names.join("、")}</p>
-          <button
+          <div className="settings-card-actions"><button
             className="button primary small"
             onClick={() => void run(review.file, true)}
           >
@@ -144,7 +150,7 @@ export function WorkspaceBackup() {
             onClick={() => setReview(undefined)}
           >
             取消恢复
-          </button>
+          </button></div>
         </div>
       )}
       {error && (

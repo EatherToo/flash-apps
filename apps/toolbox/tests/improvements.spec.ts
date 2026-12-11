@@ -205,6 +205,54 @@ test("library menus pin, filter, rename with CAS and duplicate without a model r
     return projects.filter((p: { currentReleaseId?: string }) => p.currentReleaseId).length;
   })).toBe(0);
 });
+test("library import shortcut validates packages and imports new drafts without running code or model requests", async ({ page }) => {
+  await page.goto("/");
+  let requests = 0;
+  page.on("request", (request) => { if (/\/(?:responses|chat\/completions)$/.test(request.url())) requests++; });
+  const archive = await page.evaluate(async (core) => {
+    // Browser module probe: create an actual current-format application package.
+    const { database } = await import("/src/product/infrastructure/app-context.ts");
+    const { createProject, exportProjectPackage } = await import(core);
+    const project = await createProject(database, { name: "导入样例", files: {
+      "index.html": "<main>导入样例</main>",
+      "main.js": "globalThis.__importedAppExecuted = true;",
+      "style.css": "body { margin: 0; }",
+    } });
+    return Array.from(new Uint8Array(await (await exportProjectPackage(database, project.id)).arrayBuffer()));
+  }, core);
+  const shortcut = page.locator(".page-heading").getByRole("button", { name: "导入应用", exact: true });
+  await expect(shortcut).toBeVisible();
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 720 }]) {
+    await page.setViewportSize(viewport);
+    await expect(shortcut).toBeVisible();
+    expect(await page.locator(".page-heading").evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await page.locator(".page-heading").screenshot({ path: `test-results/library-import-${viewport.width}.png` });
+  }
+  const choose = async (buffer: Buffer) => {
+    const chooser = page.waitForEvent("filechooser");
+    await shortcut.click();
+    await (await chooser).setFiles({ name: "sample.flash.zip", mimeType: "application/zip", buffer });
+  };
+  await choose(Buffer.from("invalid package"));
+  await expect(page.locator(".library-import-error")).toBeVisible();
+  await expect(page.locator(".product-card")).toHaveCount(1);
+  await page.getByRole("button", { name: "回收站", exact: true }).click();
+  await page.getByLabel("搜索应用").fill("不存在的名称");
+  await choose(Buffer.from(archive));
+  await expect(page.locator(".product-card")).toHaveCount(2);
+  await expect(page.getByLabel("搜索应用")).toHaveValue("");
+  await expect(page.locator(".library-import-error")).toHaveCount(0);
+  await choose(Buffer.from(archive));
+  await expect(page.locator(".product-card")).toHaveCount(3);
+  expect(await page.evaluate(async () => {
+    const { database } = await import("/src/product/infrastructure/app-context.ts");
+    return (await database.projects.toArray()).every((project) => !project.currentReleaseId);
+  })).toBe(true);
+  await expect(page.locator("iframe")).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { __importedAppExecuted?: boolean }).__importedAppExecuted)).toBeUndefined();
+  expect(requests).toBe(0);
+});
+
 test("preview CSS widths and expanded layout keep one runtime and selection does not execute application clicks", async ({ page }) => {
   await generate(page);
   const header = page.locator(".preview-header");
@@ -253,15 +301,51 @@ test("preview CSS widths and expanded layout keep one runtime and selection does
   });
   await page.getByRole("button", { name: "选择预览位置", exact: true }).click();
   await frame.getByRole("button", { name: "添加任务", exact: true }).click();
-  await expect(page.getByText(/已选取 button/)).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "选中的预览元素", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "取消位置选取（Escape）", exact: true }).click();
   await frame.locator("body").evaluate(() => (window as unknown as { restoreSelectionPort(): void }).restoreSelectionPort());
+  await frame.getByRole("button", { name: "添加任务", exact: true }).evaluate((node) => node.setAttribute("aria-label", "添加任务"));
+  await page.getByLabel("修改应用的想法").fill("保留已有需求");
   await page.getByRole("button", { name: "选择预览位置", exact: true }).click();
   await frame.getByRole("button", { name: "添加任务", exact: true }).click();
-  await expect(page.getByText(/已选取 button/)).toBeVisible();
+  const selection = page.getByRole("group", { name: "选中的预览元素", exact: true });
+  await expect(selection).toBeVisible();
+  await expect(page.locator(".chat-form").getByRole("group", { name: "选中的预览元素", exact: true })).toBeVisible();
+  await expect(selection).toContainText("添加任务");
+  await expect(page.locator(".editor-selection-review")).toHaveCount(0);
+  await expect(page.getByLabel("修改应用的想法")).toHaveValue("保留已有需求");
+  await page.locator(".chat-form").screenshot({ path: "test-results/preview-selection-desktop.png" });
   await expect(frame.getByText("选取不能执行添加", { exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "将位置加入修改需求" }).click();
-  await expect(page.getByLabel("修改应用的想法")).toHaveValue(/引用的预览位置/);
+  await selection.getByRole("button", { name: "加入修改需求", exact: true }).click();
+  await expect(selection).toHaveCount(0);
+  await expect(page.getByLabel("修改应用的想法")).toHaveValue(/^保留已有需求[\s\S]*引用的预览位置/);
+});
+test("preview selection reveals the composer from expanded and mobile previews and supports reselecting and cancelling", async ({ page }) => {
+  await generate(page);
+  const frame = page.locator("iframe").contentFrame();
+  const input = page.getByLabel("修改应用的想法");
+  await input.fill("只调整选中的位置");
+  await page.getByRole("button", { name: "展开预览", exact: true }).click();
+  await page.getByRole("button", { name: "选择预览位置", exact: true }).click();
+  await frame.getByRole("button", { name: "添加任务", exact: true }).click();
+  const selection = page.getByRole("group", { name: "选中的预览元素", exact: true });
+  await expect(selection).toBeVisible();
+  await expect(selection.locator(".preview-selection-name")).toHaveText("按钮");
+  await expect(page.getByRole("button", { name: "展开预览", exact: true })).toBeVisible();
+  await expect(input).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await selection.getByRole("button", { name: "重新选取元素", exact: true }).click();
+  await expect(input).toBeHidden();
+  await expect(page.getByRole("button", { name: "取消位置选取（Escape）", exact: true })).toBeVisible();
+  await frame.getByRole("button", { name: "添加任务", exact: true }).click();
+  await expect(selection).toBeVisible();
+  await expect(input).toHaveValue("只调整选中的位置");
+  await expect(input).toBeFocused();
+  expect(await selection.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await page.locator(".chat-form").screenshot({ path: "test-results/preview-selection-mobile.png" });
+  await selection.getByRole("button", { name: "取消元素引用", exact: true }).click();
+  await expect(selection).toHaveCount(0);
+  await expect(input).toHaveValue("只调整选中的位置");
 });
 test("latest turn can be undone and recovered with no extra model execution or release", async ({ page }) => {
   await generate(page, "第一轮");
@@ -273,11 +357,18 @@ test("latest turn can be undone and recovered with no extra model execution or r
   await expect(heading).toHaveAttribute("data-request", "第二轮");
   await expect(page.getByRole("button", { name: "撤销本轮修改", exact: true })).toBeEnabled();
   const before = calls;
-  await page.getByRole("button", { name: "撤销本轮修改", exact: true }).click();
+  const actions = page.locator(".conversation > .panel-heading .turn-actions");
+  await expect(actions.getByRole("button", { name: "撤销本轮修改", exact: true })).toBeVisible();
+  await expect(page.locator(".conversation-log .turn-actions")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "查看本轮改动", exact: true })).toHaveCount(0);
+  await actions.getByRole("button", { name: "撤销本轮修改", exact: true }).hover();
+  await expect(page.getByRole("tooltip", { name: "撤销本轮修改", exact: true })).toBeVisible();
+  await page.locator(".conversation > .panel-heading").screenshot({ path: "test-results/turn-actions.png" });
+  await actions.getByRole("button", { name: "撤销本轮修改", exact: true }).click();
   await page.getByRole("button", { name: "确认撤销", exact: true }).click();
   await expect(heading).toHaveAttribute("data-request", "第一轮");
   await page.reload();
-  await page.getByRole("button", { name: "恢复刚才的草稿", exact: true }).click();
+  await actions.getByRole("button", { name: "恢复刚才的草稿", exact: true }).click();
   await page.getByRole("button", { name: "确认找回", exact: true }).click();
   await expect(heading).toHaveAttribute("data-request", "第二轮");
   expect(calls).toBe(before);
@@ -370,8 +461,41 @@ test("workspace reminders have an explicit snooze and export records are written
     const { createProject } = await import(core);
     for (let i = 0; i < 5; i++) await createProject(database, { name: `备份项目 ${i}` });
   }, core);
-  await expect(page.getByText("最近的修改尚未导出工作区备份。")).toBeVisible();
-  await page.getByRole("button", { name: "七天后再提醒", exact: true }).click();
+  const backup = page.locator(".topbar").getByRole("button", { name: "打开工作区备份", exact: true });
+  await expect(backup).toBeVisible();
+  await expect(page.locator(".wall-page .backup-reminder")).toHaveCount(0);
+  await backup.hover();
+  await expect(page.getByRole("tooltip", { name: "最近的修改尚未导出工作区备份。", exact: true })).toBeVisible();
+  await backup.click();
+  await expect(page.getByRole("tab", { name: "本地数据", exact: true })).toHaveAttribute("data-state", "active");
+  await expect(page.getByText("尚未记录工作区备份导出")).toBeVisible();
+  const settings = page.getByRole("dialog", { name: "设置", exact: true });
+  const dataPanel = page.getByRole("tabpanel", { name: "本地数据", exact: true });
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await dataPanel.evaluate((node) => { node.scrollTop = 0; });
+    expect(await settings.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    const close = settings.getByRole("button", { name: "关闭设置", exact: true });
+    const before = (await close.boundingBox())!;
+    await dataPanel.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+    await expect(close).toBeVisible();
+    await expect(settings.getByRole("tab", { name: "模型服务", exact: true })).toBeVisible();
+    expect((await close.boundingBox())!.y).toBe(before.y);
+    await settings.screenshot({ path: `test-results/settings-data-bottom-${viewport.width}.png` });
+    await dataPanel.evaluate((node) => { node.scrollTop = 0; });
+    await settings.screenshot({ path: `test-results/settings-data-${viewport.width}.png` });
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByRole("button", { name: "关闭设置", exact: true }).click();
+  await page.locator(".topbar").screenshot({ path: "test-results/backup-header-desktop.png" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(backup).toBeVisible();
+  expect(await page.locator(".topbar").evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await page.locator(".topbar").screenshot({ path: "test-results/backup-header-mobile.png" });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByRole("button", { name: "备份提醒选项", exact: true }).click();
+  await page.locator(".backup-reminder-menu").screenshot({ path: "test-results/backup-reminder-menu.png" });
+  await page.getByRole("menuitem", { name: "七天后再提醒", exact: true }).click();
   await expect(page.getByText("最近的修改尚未导出工作区备份。")).toHaveCount(0);
   await page.getByRole("button", { name: "模型与本地数据" }).click();
   await page.getByRole("tab", { name: "本地数据", exact: true }).click();
@@ -387,7 +511,8 @@ test("mobile creation stays in chat and announces only a loaded current preview"
   await page.getByLabel("创建应用的想法").fill("手机首次生成");
   await page.getByRole("button", { name: "创建应用", exact: true }).click();
   await expect(page.getByLabel("修改应用的想法")).toBeVisible();
-  await expect(page.getByRole("button", { name: "应用可预览 · 查看应用", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "应用", exact: true })).toHaveText("应用 · 可预览");
+  await expect(page.getByRole("button", { name: "应用可预览 · 查看应用", exact: true })).toHaveCount(0);
   await expect(page.getByLabel("修改应用的想法")).toBeVisible();
   await page.getByRole("button", { name: "应用", exact: true }).click();
   await expect(page.getByLabel("修改应用的想法")).toBeHidden();

@@ -43,7 +43,7 @@ export { duplicateProject, projectLibrary, setProjectPinned, recordProjectOpened
 export { suggestReleaseSummary, summarizeFileChanges } from "./projects/release-change-summary";
 export { createRepairContext, mergeRepairPrompt } from "./execution/repair-context";
 export { ensurePreviewData, switchPreviewData, previewDataKey } from "./projects/preview-data";
-export { undoLatestTurn, restoreTurnDraft, loadTurnChanges } from "./projects/turn-undo";
+export { undoLatestTurn, restoreTurnDraft } from "./projects/turn-undo";
 export type { TurnRestoreReceipt } from "./projects/turn-undo";
 export { beginInputWithdrawal, completeInputWithdrawal, markInputWithdrawalSent, cancelPreparedInputWithdrawal } from "./inputs/withdraw-input";
 export type { WithdrawalIntent } from "./inputs/withdraw-input";

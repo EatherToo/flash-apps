@@ -17,6 +17,7 @@ import { database } from "./infrastructure/app-context";
 import { useProductUI } from "./ui-state";
 import { runDeletionJobs, garbageCollectBlobs } from "@flash/toolbox-core";
 import { OfflineStatus } from "./OfflineStatus";
+import { BackupReminder } from "./BackupReminder";
 import { InstallOffer } from "./platform/InstallOffer";
 const Settings = lazy(() =>
   import("./settings/Settings").then((module) => ({ default: module.Settings })),
@@ -137,7 +138,9 @@ export function Shell() {
               <span>新建应用</span>
             </>
           ) : null}
-          <div className="editor-actions" ref={setToolbarMount} />
+          <div className="editor-actions" ref={setToolbarMount}>
+            {location.pathname === "/" && <BackupReminder />}
+          </div>
         </header>
         <InstallOffer placement="banner" />
         <OfflineStatus />

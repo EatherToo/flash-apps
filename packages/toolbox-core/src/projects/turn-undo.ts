@@ -5,19 +5,6 @@ import type { EditorLease } from "./editor-lease";
 import { assertLease } from "./editor-lease";
 import { readSnapshot } from "./snapshots";
 import { checkpointFrom, replaceDraftFromCheckpoint } from "./checkpoints";
-import { loadFileReferencesPreview } from "../execution/file-changes";
-export async function loadTurnChanges(db: ToolboxDatabase, projectId: string, runId: string) {
-  const snapshot = await readSnapshot(db, projectId);
-  const evidence = (await db.settings.get(`turn:${projectId}:latest`))?.value as TurnEvidence | undefined;
-  invariant(evidence?.runId === runId && evidence.afterRevision === snapshot.draft.revision && evidence.afterContentHash === snapshot.draft.contentHash, "TURN_UNAVAILABLE", "本轮差异证据已失效。");
-  const checkpoint = await db.checkpoints.get(evidence.beforeCheckpointId);
-  invariant(checkpoint?.projectId === projectId, "CHECKPOINT_MISSING", "运行前快照缺失。");
-  const before = new Map(checkpoint.files.map((row) => [row.path, row.blobId]));
-  const after = new Map(snapshot.files.map((row) => [row.path, row.blobId]));
-  return loadFileReferencesPreview(db, [...new Set([...before.keys(), ...after.keys()])].filter((path) => before.get(path) !== after.get(path)).map((path) => ({
-    path, ...(before.has(path) ? { beforeBlobId: before.get(path)! } : {}), ...(after.has(path) ? { afterBlobId: after.get(path)! } : {}),
-  })));
-}
 export interface TurnRestoreReceipt {
   version: 1; projectId: string; fingerprint: string; checkpointId: string; revision: string;
 }

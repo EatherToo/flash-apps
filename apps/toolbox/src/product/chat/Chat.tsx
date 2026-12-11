@@ -1,4 +1,5 @@
 import {
+  type ReactNode,
   useCallback,
   useContext,
   useEffect,
@@ -152,6 +153,7 @@ export interface ChatProps {
   onRepairApplied?(): void;
   handoffInputId?: string | undefined;
   textIntent?: { id: string; text: string } | undefined;
+  composerContext?: ReactNode;
 }
 export function Chat(props: ChatProps) {
   const ui = useProductUI();
@@ -504,6 +506,7 @@ export function Chat(props: ChatProps) {
                 }
               >
                 <div className="image-input">
+                  {props.composerContext}
                   <div className="attachment-previews">
                     <ComposerPrimitive.Attachments
                       components={{ Attachment: AttachmentPreview }}

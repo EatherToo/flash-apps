@@ -44,7 +44,7 @@ export function InstallOffer({
   }
   return (
     <div className="install-app">
-      <h3>安装到此设备</h3>
+      <div className="settings-row-copy"><strong>安装到此设备</strong>
       {surface === "installed" && (
         <p>已安装到此设备。可以从主屏幕或应用列表用独立窗口打开。</p>
       )}
@@ -63,12 +63,13 @@ export function InstallOffer({
           使用 Chrome 或 Edge 打开本页。可安装时，这里会出现「安装到此设备」；也可以从浏览器菜单安装 Flash。
         </p>
       )}
+      </div>
       {surface === "prompt" && (
         <button className="button secondary small" type="button" onClick={install}>
           安装到此设备
         </button>
       )}
-      {error && <p>{error}</p>}
+      {error && <p role="alert">{error}</p>}
     </div>
   );
 }

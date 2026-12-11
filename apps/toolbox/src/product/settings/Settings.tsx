@@ -32,7 +32,6 @@ export function Settings() {
     providers = useLiveQuery(() => database.providers.toArray()) ?? [];
   const [providerId, setProviderId] = useState<string | undefined>(),
     [editing, setEditing] = useState(false),
-    [section, setSection] = useState("models"),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [discovered, setDiscovered] = useState<string[]>([]);
@@ -58,7 +57,6 @@ export function Settings() {
     if (ui.settingsOpen) return;
     discoveryAbort.current?.abort();
     setEditing(false);
-    setSection("models");
     setError("");
     form.setValue("apiKey", "");
   }, [ui.settingsOpen, form]);
@@ -169,14 +167,14 @@ export function Settings() {
             <div>
               <Dialog.Title>设置</Dialog.Title>
               <Dialog.Description>
-                服务配置保存在本机，API Key 只保留在当前页面内存中。
+                管理模型服务和此浏览器中的本地数据。
               </Dialog.Description>
             </div>
             <Dialog.Close className="icon-button" aria-label="关闭设置">
               <X size={18} />
             </Dialog.Close>
           </div>
-          <Tabs.Root className="settings-body" value={section} onValueChange={(value) => { leaveEditor(); setSection(value); }}>
+          <Tabs.Root className="settings-body" value={ui.settingsSection} onValueChange={(value) => { leaveEditor(); ui.setSettingsSection(value as typeof ui.settingsSection); }}>
             <Tabs.List className="settings-nav" aria-label="设置分类">
               <Tabs.Trigger value="models" disabled={busy}><SlidersHorizontal size={16} />模型服务</Tabs.Trigger>
               <Tabs.Trigger value="data" disabled={busy}><HardDrive size={16} />本地数据</Tabs.Trigger>
@@ -322,7 +320,7 @@ export function Settings() {
             </div>
               </form>
             </> : <>
-              <div className="settings-section-heading"><h3>模型供应商</h3><p>添加供应商并填写 API Key，即可使用其模型。</p></div>
+              <div className="settings-section-heading"><h3>模型供应商</h3><p>配置保存在本机，API Key 仅在当前页面使用。</p></div>
               <div className="provider-list">
                 {providers.map((provider) => {
                   const readiness = providerReadiness(provider, credentials);

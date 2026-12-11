@@ -1,18 +1,21 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useLiveQuery } from "dexie-react-hooks";
-import { ArrowDownWideNarrow, Check, ChevronDown, Grid2X2, Pin, Plus, Search, X } from "lucide-react";
+import { ArrowDownWideNarrow, Check, ChevronDown, Grid2X2, LoaderCircle, Pin, Plus, Search, Upload, X } from "lucide-react";
 import * as Select from "@radix-ui/react-select";
 import { projectLibrary } from "@flash/toolbox-core";
 import { database } from "./infrastructure/app-context";
 import { loadLibraryView, saveLibraryView } from "./infrastructure/preferences";
 import { ProjectActionsMenu, ProjectActionDialog } from "./ProjectActions";
 import type { ProjectAction } from "./ProjectActions";
-import { BackupReminder } from "./BackupReminder";
+import { errorText } from "./infrastructure/browser-utils";
+import { useProductUI } from "./ui-state";
 let wallScroll = 0;
 export function LibraryPage() {
   const [view, setView] = useState(loadLibraryView);
   const [action, setAction] = useState<ProjectAction | null>(null);
+  const [importing, setImporting] = useState(false), [importError, setImportError] = useState("");
+  const upload = useRef<HTMLInputElement>(null);
   const projects = useLiveQuery(() => database.projects.toArray()) ?? [];
   const drafts = useLiveQuery(() => database.drafts.toArray()) ?? [];
   const releases = useLiveQuery(() => database.releases.toArray()) ?? [];
@@ -31,12 +34,31 @@ export function LibraryPage() {
     Number.isFinite((row.value as { pinnedAt?: number }).pinnedAt)).map((row) => row.id.slice("library:project:".length)));
   const visible = projectLibrary(projects, settings, view);
   return <main className="wall-page">
-    <BackupReminder />
     <div className="page-heading"><div><h1>我的应用</h1><p>{projects.filter((p) => !p.deletedAt).length} 个应用 · 保存在此浏览器</p></div>
+      <div className="library-heading-actions">
       <label className="search-field"><Search size={17} /><input aria-label="搜索应用" placeholder="搜索应用" value={view.query} onChange={(e) => setView({ ...view, query: e.target.value })} />
         {view.query && <button aria-label="清空搜索" onClick={() => setView({ ...view, query: "" })}><X size={14} /></button>}
       </label>
+      <button type="button" className="button secondary library-import-button" aria-label="导入应用" disabled={importing} aria-busy={importing} onClick={() => upload.current?.click()}>
+        {importing ? <LoaderCircle size={15} className="execution-spin" aria-hidden="true" /> : <Upload size={15} aria-hidden="true" />}
+        {importing ? "正在导入…" : "导入应用"}
+      </button>
+      </div>
     </div>
+    <input ref={upload} type="file" className="sr-only" tabIndex={-1} aria-label="选择要导入的应用包" accept=".zip,application/zip" disabled={importing} onChange={async (event) => {
+      const file = event.target.files?.[0];
+      event.target.value = "";
+      if (!file || importing) return;
+      setImporting(true); setImportError("");
+      try {
+        const { importProjectPackage } = await import("@flash/toolbox-core");
+        await importProjectPackage(database, file);
+        setView((current) => ({ ...current, filter: "all", query: "" }));
+        useProductUI.getState().notify("已导入为新草稿，请检查并发布。");
+      } catch (error) { setImportError(errorText(error)); }
+      finally { setImporting(false); }
+    }} />
+    {importError && <p className="inline-error library-import-error" role="alert">{importError}</p>}
     <div className="library-filter">
       {([["all", "全部应用"], ["draft", "未发布"], ["trash", "回收站"]] as const).map(([filter, label]) =>
         <button key={filter} className={view.filter === filter ? "selected" : ""} aria-pressed={view.filter === filter} onClick={() => setView({ ...view, filter })}>{label}</button>)}

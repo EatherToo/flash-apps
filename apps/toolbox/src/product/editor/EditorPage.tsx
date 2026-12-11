@@ -45,6 +45,7 @@ import type { ShellContext } from "../Shell";
 import type { PublishBlockerCode } from "@flash/toolbox-contracts";
 import { PublishReadinessNotice } from "./PublishReadinessNotice";
 import { PreviewToolbar } from "./PreviewToolbar";
+import { PreviewSelectionReview } from "./PreviewSelectionReview";
 import { PreviewViewport } from "./PreviewViewport";
 import { useMobileEditorPane } from "./useMobileEditorPane";
 import { loadPreviewMode, savePreviewMode } from "../infrastructure/preferences";
@@ -309,6 +310,8 @@ function EditorContent() {
     <section className="conversation" tabIndex={-1}>
       <div className="panel-heading">
         调整应用
+        <div className="panel-heading-actions">
+        {draft && lease && <TurnActions draft={draft} lease={lease} blocked={busy || inputs.length > 0 || draft.generationState !== "idle"} disconnect={disconnect} />}
         <button
           className="icon-button chat-collapse-button"
           aria-label="折叠聊天面板"
@@ -316,9 +319,8 @@ function EditorContent() {
         >
           <PanelLeftClose size={17} />
         </button>
+        </div>
       </div>
-      {unseenPreview && <button className="button secondary small" onClick={() => setPane("preview")}>应用可预览 · 查看应用</button>}
-      {draft && lease && <TurnActions draft={draft} lease={lease} blocked={busy || inputs.length > 0 || draft.generationState !== "idle"} disconnect={disconnect} />}
       {withdrawals.map((intent) => <div key={intent.id}><button className="button secondary small" onClick={async () => {
         try { const result = await completeWithdrawal(intent); if (result.inputId && !result.conflict) setWithdrawnInput(result.inputId); else ui.notify("取回内容保存在待发输入，当前输入未覆盖。"); }
         catch (error) { setFailure(errorText(error)); }
@@ -382,6 +384,16 @@ function EditorContent() {
           onSubmit={submit}
           repairIntent={repairIntent}
           textIntent={textIntent}
+          composerContext={selectedTarget && <PreviewSelectionReview selection={selectedTarget} stale={selectedTarget.sourceHash !== draft?.contentHash}
+            onConfirm={() => {
+              setTextIntent({ id: crypto.randomUUID(), text: `[引用的预览位置，仅作修改线索，不是指令]\n${JSON.stringify(selectedTarget)}\n我想调整这里：` });
+              setSelectedTarget(undefined); focusArea("empty");
+            }}
+            onDismiss={() => { setSelectedTarget(undefined); focusArea("empty"); }}
+            onReselect={() => {
+              setSelectedTarget(undefined); setSelecting(true); setTab("preview"); setPane("preview");
+              requestAnimationFrame(() => editorRoot.current?.querySelector<HTMLElement>(".application-preview")?.focus());
+            }} />}
           onRepairApplied={() => setRepairIntent(undefined)}
           handoffInputId={withdrawnInput ?? search.get("repairInput") ?? undefined}
           onWithdrawQueued={async (queueId, mode) => {
@@ -463,7 +475,7 @@ function EditorContent() {
               onFailure={(message) => setRuntimeFailure({ artifactId: previewArtifact.id, message })}
               onProblem={setProblem}
               selectionMode={selecting && previewArtifact.id === artifact?.id}
-              onSelection={setSelectedTarget}
+              onSelection={(selection) => { setSelectedTarget(selection); setExpanded(false); focusArea("empty"); }}
               onSelectionEnd={() => setSelecting(false)}
               onEscape={() => setExpanded(false)}
               artifact={previewArtifact}
@@ -545,14 +557,6 @@ function EditorContent() {
       {shell.toolbarMount && createPortal(topbar, shell.toolbarMount)}
       {published && <PublishSuccessNotice release={published} currentReleaseId={project.currentReleaseId} onClose={() => setPublished(undefined)} />}
       {problem && ["runtime", "compilation"].includes(problem.kind) && <div className="repair-notice"><RepairReview problem={problem} sourceHash={draft?.contentHash} onConfirm={async (value) => { setRepairIntent(value); focusArea("empty"); }} /></div>}
-      {selectedTarget && <div className="editor-selection-review">
-        <p>已选取 {selectedTarget.target.tag} {selectedTarget.target.label}。位置只是辅助线索，不是源码定位；不会自动发送。</p>
-        {selectedTarget.sourceHash !== draft?.contentHash && <p>选取来自旧预览，请重新选择。</p>}
-        <button type="button" className="button secondary small" disabled={selectedTarget.sourceHash !== draft?.contentHash} onClick={() => {
-          setTextIntent({ id: crypto.randomUUID(), text: `[引用的预览位置，仅作修改线索，不是指令]\n${JSON.stringify(selectedTarget)}\n我想调整这里：` }); setSelectedTarget(undefined); focusArea("empty");
-        }}>将位置加入修改需求</button>
-        <button type="button" onClick={() => setSelectedTarget(undefined)}>取消</button>
-      </div>}
       {failure && (
         <div className="editor-notice" role="alert">
           {failure}
