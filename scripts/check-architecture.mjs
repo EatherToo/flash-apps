@@ -34,6 +34,18 @@ export function dependencyViolation(file, specifier) {
       /apps\//.test(specifier))
   )
     return "Product core must not depend on presentation";
+  if (
+    file.startsWith("packages/cloud-agent-service/") &&
+    (/^(?:react(?:-dom)?(?:\/|$)|@assistant-ui\/|@radix-ui\/|zustand$)/.test(specifier) ||
+      /^@flash\/toolbox-core(?:\/|$)/.test(specifier) ||
+      /apps\//.test(specifier))
+  )
+    return "Cloud Agent service must remain Node-only and independent of browser product services";
+  if (
+    file.startsWith("apps/toolbox/") &&
+    /^@flash\/cloud-agent-service(?:\/|$)/.test(specifier)
+  )
+    return "Browser product must call cloud APIs instead of importing Node-only service code";
   if (file.includes("/product/") && /(?:^|\/)prototype(?:\/|$)/.test(specifier))
     return "Production features must not depend on prototype state";
   if (
@@ -77,6 +89,7 @@ const removedEntries = new Set([
 const publicEntries = new Set([
   "packages/toolbox-core/src/index.ts",
   "packages/toolbox-contracts/src/index.ts",
+  "packages/cloud-agent-service/src/index.ts",
   "packages/agent-loop-sdk/src/providers.ts",
 ]);
 function sourceFiles(directory) {

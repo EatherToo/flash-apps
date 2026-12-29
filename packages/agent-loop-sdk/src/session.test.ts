@@ -30,6 +30,55 @@ describe('durable agent sessions', () => {
     expect(requests).toBe(1);
     await session.close();
   });
+  it('caps model output to the remaining run token budget and blocks tool dispatch after over-budget usage', async () => {
+    let requestOutputLimit = 0, toolCalls = 0;
+    const model: ModelAdapter = {
+      id: 'test',
+      async *stream(request) {
+        requestOutputLimit = request.maxOutputTokens;
+        yield { type: 'tool.start', id: 'call', name: 'read' };
+        yield { type: 'tool.delta', id: 'call', delta: '{}' };
+        yield { type: 'usage', usage: { inputTokens: 200, outputTokens: 1 } };
+        yield { type: 'finish', reason: 'tool_calls' };
+      }
+    };
+    const session = await createSession({
+      model, modelId: 'm', limits: { maxOutputTokens: 500, maxTotalTokens: 200 },
+      tools: [{ ...read, async execute() { toolCalls++; return { outcome: 'succeeded', content: 'unexpected' }; } }]
+    });
+
+    const result = await (await session.start({ text: 'go' })).result;
+
+    expect(requestOutputLimit).toBeLessThan(500);
+    expect(result.reason).toBe('budget_limit');
+    expect(toolCalls).toBe(0);
+    expect(result.usage.inputTokensKnown + result.usage.outputTokensKnown).toBeGreaterThanOrEqual(200);
+    await session.close();
+  });
+  it('does not continue a finite token-budget run when provider usage cannot be verified', async () => {
+    let requests = 0, toolCalls = 0;
+    const model: ModelAdapter = {
+      id: 'test',
+      async *stream() {
+        requests++;
+        yield { type: 'tool.start', id: 'call', name: 'read' };
+        yield { type: 'tool.delta', id: 'call', delta: '{}' };
+        yield { type: 'finish', reason: 'tool_calls' };
+      }
+    };
+    const session = await createSession({
+      model, modelId: 'm', limits: { maxTotalTokens: 100 }, tools: [{
+        ...read, async execute() { toolCalls++; return { outcome: 'succeeded', content: 'unexpected' }; }
+      }]
+    });
+
+    const result = await (await session.start({ text: 'go' })).result;
+
+    expect(result.reason).toBe('budget_unverifiable');
+    expect(requests).toBe(1);
+    expect(toolCalls).toBe(0);
+    await session.close();
+  });
   it('stops on unknown external effects instead of issuing another model request that may repeat them', async () => {
     let modelCalls = 0;
     const model: ModelAdapter = { id: 'test', async *stream() { modelCalls++; yield* call(); } };

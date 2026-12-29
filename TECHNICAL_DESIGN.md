@@ -8,6 +8,8 @@
 
 > SDK 范围更新：配套 Agent Loop SDK 首版同时支持 Browser 与 Node.js，并内置 Skills、MCP Client。本文描述 Flash Apps 默认浏览器产品形态；SDK 的双宿主、Node 文件/进程及 stdio MCP 以 [详细设计](docs/agent-loop-sdk/README.md) 为准，Node 不再仅用于测试。
 
+> 云端执行扩展：OpenSandbox 云端方案作为后续可选部署模式单独设计，复用可信 Node Agent Control Plane + OpenSandbox 执行面；不会改变本文记录的浏览器本地优先默认，详见 [云端 Agent 运行方案](docs/toolbox-product/18-cloud-agent-runtime-opensandbox.md)。
+
 ## 1. 目标与设计结论
 
 用户通过自然语言描述需求，Agent 生成代码，在浏览器中执行并收集错误，必要时修复，最终将结果保存到个人工具箱。再次使用时直接执行已保存的代码，不需要重新生成。
@@ -30,18 +32,18 @@ MVP 采用以下方案：
 
 ### 2.1 支持的功能
 
-| 功能 | MVP 行为 |
-| --- | --- |
-| 聊天创建 | 创建小应用或脚本，支持补充需求 |
-| 对话修改 | 基于现有项目修改代码 |
-| 应用预览 | 在隔离 iframe 内展示并操作 |
-| 脚本执行 | 通过输入表单或文件执行脚本 |
-| 自动修复 | 根据运行错误进行有限轮次修复 |
-| 工具箱 | 查看、搜索、打开、重命名、复制和删除项目 |
-| 版本管理 | 保存版本，查看差异，恢复历史版本 |
-| 本地存储 | 代码、会话和工具数据保存在当前浏览器 |
-| PWA | 安装平台、离线打开和运行已缓存工具 |
-| 应用包 | 导入与导出项目代码及元数据 |
+| 功能     | MVP 行为                                     |
+| -------- | -------------------------------------------- |
+| 聊天创建 | 创建小应用或脚本，支持补充需求               |
+| 对话修改 | 基于现有项目修改代码                         |
+| 应用预览 | 在隔离 iframe 内展示并操作                   |
+| 脚本执行 | 通过输入表单或文件执行脚本                   |
+| 自动修复 | 根据运行错误进行有限轮次修复                 |
+| 工具箱   | 查看、搜索、打开、重命名、复制和删除项目     |
+| 版本管理 | 保存版本，查看差异，恢复历史版本             |
+| 本地存储 | 代码、会话和工具数据保存在当前浏览器         |
+| PWA      | 安装平台、离线打开和运行已缓存工具           |
+| 应用包   | 导入与导出项目代码及元数据                   |
 | 执行控制 | 取消 Agent、取消脚本、限制运行时间和输出大小 |
 
 优先验证的场景：
@@ -105,10 +107,10 @@ MVP 首先接入一个已验证支持浏览器跨域请求的 Provider，并提�
 
 支持两种模式：
 
-| 模式 | 适用情况 | 要求 |
-| --- | --- | --- |
-| 用户自带 Key，浏览器直连 | 内测、个人使用 | Provider 明确支持 CORS，用户理解 Key 保存在浏览器的边界 |
-| 浏览器调用轻量代理 | 产品统一付费提供模型 | 代理保管服务密钥，负责认证、限流和费用控制 |
+| 模式                     | 适用情况             | 要求                                                    |
+| ------------------------ | -------------------- | ------------------------------------------------------- |
+| 用户自带 Key，浏览器直连 | 内测、个人使用       | Provider 明确支持 CORS，用户理解 Key 保存在浏览器的边界 |
+| 浏览器调用轻量代理       | 产品统一付费提供模型 | 代理保管服务密钥，负责认证、限流和费用控制              |
 
 代理只转发模型请求，不管理 Agent 循环，也不执行工具。统一付费模式不能将平台服务密钥放进前端。
 
@@ -116,20 +118,20 @@ MVP 首先接入一个已验证支持浏览器跨域请求的 Provider，并提�
 
 ## 4. 技术选型与模块
 
-| 层次 | 建议选型 |
-| --- | --- |
-| 平台界面 | React + TypeScript + Vite |
-| 平台状态 | Zustand，持久数据通过 Repository 服务读写 |
-| 浏览器数据库 | IndexedDB + Dexie |
-| Agent | 自建轻量状态机 + Provider Adapter |
-| 参数校验 | JSON Schema + Ajv |
-| 代码编辑 | CodeMirror 6 |
-| 差异展示 | 文本 diff 库，按文件展示 |
-| PWA | Workbox / vite-plugin-pwa，采用受控更新策略 |
-| 应用运行 | iframe sandbox + CSP + MessageChannel |
-| 脚本执行 | 隔离 iframe 内的 Dedicated Worker |
-| 应用包 | ZIP，导入时校验结构和大小 |
-| 自动化验证 | Vitest；关键隔离与离线流程使用 Playwright |
+| 层次         | 建议选型                                    |
+| ------------ | ------------------------------------------- |
+| 平台界面     | React + TypeScript + Vite                   |
+| 平台状态     | Zustand，持久数据通过 Repository 服务读写   |
+| 浏览器数据库 | IndexedDB + Dexie                           |
+| Agent        | 自建轻量状态机 + Provider Adapter           |
+| 参数校验     | JSON Schema + Ajv                           |
+| 代码编辑     | CodeMirror 6                                |
+| 差异展示     | 文本 diff 库，按文件展示                    |
+| PWA          | Workbox / vite-plugin-pwa，采用受控更新策略 |
+| 应用运行     | iframe sandbox + CSP + MessageChannel       |
+| 脚本执行     | 隔离 iframe 内的 Dedicated Worker           |
+| 应用包       | ZIP，导入时校验结构和大小                   |
+| 自动化验证   | Vitest；关键隔离与离线流程使用 Playwright   |
 
 建议目录：
 
@@ -204,14 +206,14 @@ idle → preparing → requesting → executing → requesting
 
 ### 5.3 工具集合
 
-| 工具 | 输入 | 输出 |
-| --- | --- | --- |
-| `read_files` | 项目 ID、相对路径列表 | 文件内容、草稿 revision |
-| `write_files` | 预期 revision、文件内容 | 新 revision、校验结果 |
-| `run_app` | 草稿 revision | runId、加载状态、运行错误 |
-| `run_script` | 草稿 revision、样例输入 | 结构化结果、运行错误 |
-| `get_runtime_errors` | runId、日志游标 | 有界错误和日志 |
-| `save_version` | revision、说明 | 版本 ID、检查结果 |
+| 工具                 | 输入                    | 输出                      |
+| -------------------- | ----------------------- | ------------------------- |
+| `read_files`         | 项目 ID、相对路径列表   | 文件内容、草稿 revision   |
+| `write_files`        | 预期 revision、文件内容 | 新 revision、校验结果     |
+| `run_app`            | 草稿 revision           | runId、加载状态、运行错误 |
+| `run_script`         | 草稿 revision、样例输入 | 结构化结果、运行错误      |
+| `get_runtime_errors` | runId、日志游标         | 有界错误和日志            |
+| `save_version`       | revision、说明          | 版本 ID、检查结果         |
 
 MVP 优先使用完整文件写入，限制项目大小，暂不引入复杂的增量补丁工具。
 
@@ -237,17 +239,17 @@ MVP 优先使用完整文件写入，限制项目大小，暂不引入复杂的�
 
 以下为初始值，可通过实际使用调整：
 
-| 项目 | 默认值 |
-| --- | --- |
-| 单次 Agent 工具循环 | 最多 12 轮 |
-| 自动修复 | 最多 3 轮 |
-| 单文件大小 | 256 KiB |
-| 项目代码总大小 | 1 MiB |
-| 项目文件数量 | 10 个 |
-| 单次日志 | 200 条、合计 128 KiB |
-| 单次脚本墙钟时间 | 10 秒 |
-| 单次结构化输出 | 5 MiB |
-| 单次文件输入总量 | 20 MiB |
+| 项目                | 默认值               |
+| ------------------- | -------------------- |
+| 单次 Agent 工具循环 | 最多 12 轮           |
+| 自动修复            | 最多 3 轮            |
+| 单文件大小          | 256 KiB              |
+| 项目代码总大小      | 1 MiB                |
+| 项目文件数量        | 10 个                |
+| 单次日志            | 200 条、合计 128 KiB |
+| 单次脚本墙钟时间    | 10 秒                |
+| 单次结构化输出      | 5 MiB                |
+| 单次文件输入总量    | 20 MiB               |
 
 模型请求支持 AbortController。取消后停止继续发起工具调用，并清理关联运行环境。无法通过浏览器可靠设置每个 Worker 的内存硬上限，因此还需限制输入、输出和并发；不能承诺抵御任意内存耗尽代码。
 
@@ -284,11 +286,7 @@ main.js
   "description": "上传 CSV，按指定列去重并下载结果",
   "entry": "index.html",
   "sdkVersion": "1",
-  "capabilities": [
-    "storage",
-    "file.open",
-    "file.download"
-  ]
+  "capabilities": ["storage", "file.open", "file.download"]
 }
 ```
 
@@ -297,26 +295,26 @@ main.js
 ### 6.2 平台 SDK
 
 ```js
-const file = await platform.files.open({ accept: [".csv"] });
-const text = await file.text();
+const file = await platform.files.open({ accept: ['.csv'] })
+const text = await file.text()
 
-await platform.storage.set("lastFileName", file.name);
+await platform.storage.set('lastFileName', file.name)
 await platform.files.download({
-  name: "result.csv",
-  mimeType: "text/csv",
-  data: text
-});
+  name: 'result.csv',
+  mimeType: 'text/csv',
+  data: text,
+})
 ```
 
 MVP SDK：
 
-| API | 说明 |
-| --- | --- |
-| `storage.get/set/delete/list` | 项目专属存储 |
-| `files.open` | 用户主动选择文件 |
-| `files.download` | 用户主动下载结果 |
-| `runtime.ready` | 报告初始化完成 |
-| `runtime.reportError` | 报告业务或初始化错误 |
+| API                           | 说明                 |
+| ----------------------------- | -------------------- |
+| `storage.get/set/delete/list` | 项目专属存储         |
+| `files.open`                  | 用户主动选择文件     |
+| `files.download`              | 用户主动下载结果     |
+| `runtime.ready`               | 报告初始化完成       |
+| `runtime.reportError`         | 报告业务或初始化错误 |
 
 每个项目的数据由父页面根据已绑定的项目 ID 路由，生成代码不能传入任意项目 ID。
 
@@ -344,13 +342,13 @@ main.js
 
 ```js
 export async function run(input, ctx) {
-  const rows = input.rows;
-  ctx.log("开始处理", { count: rows.length });
+  const rows = input.rows
+  ctx.log('开始处理', { count: rows.length })
 
   return {
-    kind: "json",
-    value: rows.filter(row => row.amount > 100)
-  };
+    kind: 'json',
+    value: rows.filter((row) => row.amount > 100),
+  }
 }
 ```
 
@@ -372,10 +370,10 @@ Worker 不等于完整安全沙箱；网络和资源访问仍受运行域、CSP�
 
 ```ts
 type ScriptResult =
-  | { kind: "json"; value: unknown }
-  | { kind: "text"; value: string }
-  | { kind: "table"; columns: string[]; rows: unknown[][] }
-  | { kind: "file"; name: string; mimeType: string; data: ArrayBuffer };
+  | { kind: 'json'; value: unknown }
+  | { kind: 'text'; value: string }
+  | { kind: 'table'; columns: string[]; rows: unknown[][] }
+  | { kind: 'file'; name: string; mimeType: string; data: ArrayBuffer }
 ```
 
 平台统一渲染结果，不执行返回值中的 HTML。文件结果先保存为本次运行产物，再由用户点击下载。
@@ -436,18 +434,18 @@ MVP 联网默认关闭。未来开放时需要增加域名白名单、凭据绑�
 
 ### 9.1 数据实体
 
-| 实体 | 主要字段 |
-| --- | --- |
-| `projects` | id、type、name、stableVersionId、draftRevision、timestamps |
-| `draftFiles` | projectId、path、content、revision |
-| `versions` | id、projectId、manifest、files、message、validation、createdAt |
-| `conversations` | id、projectId、summary、timestamps |
-| `messages` | id、conversationId、role、content、createdAt |
-| `agentRuns` | id、projectId、state、limits、checkpoint |
-| `agentEvents` | runId、sequence、eventType、payload |
-| `appData` | projectId、namespace、key、value |
-| `scriptRuns` | id、projectId、versionId、status、boundedLogs、resultMetadata |
-| `settings` | providers、preferences、grants |
+| 实体            | 主要字段                                                       |
+| --------------- | -------------------------------------------------------------- |
+| `projects`      | id、type、name、stableVersionId、draftRevision、timestamps     |
+| `draftFiles`    | projectId、path、content、revision                             |
+| `versions`      | id、projectId、manifest、files、message、validation、createdAt |
+| `conversations` | id、projectId、summary、timestamps                             |
+| `messages`      | id、conversationId、role、content、createdAt                   |
+| `agentRuns`     | id、projectId、state、limits、checkpoint                       |
+| `agentEvents`   | runId、sequence、eventType、payload                            |
+| `appData`       | projectId、namespace、key、value                               |
+| `scriptRuns`    | id、projectId、versionId、status、boundedLogs、resultMetadata  |
+| `settings`      | providers、preferences、grants                                 |
 
 文件与版本写入使用事务。版本按文件完整快照存储，第一版不引入增量存储。默认不长期保存脚本原始输入文件与大结果。
 
@@ -610,16 +608,16 @@ project.zip
 
 MVP 优先验证桌面 Chromium，并将移动端 Chrome 和 iOS Safari 列为兼容性测试目标。PWA 安装入口、存储保留、文件选择、下载和后台生命周期均需按实际设备确认。
 
-| 风险 | 应对 |
-| --- | --- |
-| 模型 Provider 不允许浏览器直连 | 尽早验证，必要时使用模型请求代理 |
-| 生成代码可运行但结果错误 | 样例验证、稳定版本确认、保留历史版本 |
-| 生成代码越权或泄露数据 | 独立运行域、sandbox、CSP、能力代理、临时测试数据 |
-| 浏览器执行消耗过多资源 | Worker 超时、输入输出限制、并发限制、停止与重开 |
-| 本地数据被清理 | 持久存储申请、容量提示、导出备份 |
-| Agent 被页面关闭中断 | 工具后检查点、恢复状态、草稿事务 |
-| 离线运行壳未缓存或被清理 | 检查实际就绪状态，提示重新联网初始化 |
-| 平台升级影响已有项目 | 协议与 SDK 版本化，数据库迁移验证 |
+| 风险                           | 应对                                             |
+| ------------------------------ | ------------------------------------------------ |
+| 模型 Provider 不允许浏览器直连 | 尽早验证，必要时使用模型请求代理                 |
+| 生成代码可运行但结果错误       | 样例验证、稳定版本确认、保留历史版本             |
+| 生成代码越权或泄露数据         | 独立运行域、sandbox、CSP、能力代理、临时测试数据 |
+| 浏览器执行消耗过多资源         | Worker 超时、输入输出限制、并发限制、停止与重开  |
+| 本地数据被清理                 | 持久存储申请、容量提示、导出备份                 |
+| Agent 被页面关闭中断           | 工具后检查点、恢复状态、草稿事务                 |
+| 离线运行壳未缓存或被清理       | 检查实际就绪状态，提示重新联网初始化             |
+| 平台升级影响已有项目           | 协议与 SDK 版本化，数据库迁移验证                |
 
 ## 15. 后续演进
 

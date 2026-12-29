@@ -12,6 +12,8 @@
 
 产品不得重新实现另一套模型—工具循环。新增服务负责把产品项目、草稿、UI 状态投影到这些接口。
 
+云端部署仍复用同一 SDK Loop：可信 Node Agent Control Plane 持有 Session 和 Journal，远程 Workspace/Runner Adapter 将需要执行的生成代码交给 OpenSandbox；Loop 不运行在不可信 Sandbox 中。云端持久化、API、fencing 和执行回收边界见 [18：OpenSandbox 云端运行方案](18-cloud-agent-runtime-opensandbox.md)。
+
 新增的 assistant-ui 只是 external-store UI consumer，不负责再次运行工具、重新请求 Provider 或另存一份会话。Agent Worker 继续用现有 SDK RPC；Comlink 只用于新增受信 Artifact/备份 Worker，不给同一 Worker 叠两层 RPC。
 
 ## 2. Session 工厂
@@ -32,15 +34,15 @@
 
 ## 3. 产品工具
 
-| 工具 | 来源 | 影响 |
-| --- | --- | --- |
-| 文件列表/读取/搜索 | SDK `createWorkspaceTools` | 只读当前草稿 |
-| write_files/edit_file | SDK + ProductWorkspace | CAS 更新草稿，不碰发布 |
-| check_app | 拟新增 | Schema、路径、依赖、语法和入口校验 |
-| preview_app | 拟新增 | 请求宿主准备指定 revision 的草稿预览 |
-| read_preview_events | 拟新增 | 读取当前实例有限错误和加载状态 |
-| request_user_input | 拟新增会话交互 | 需要明确取舍时询问用户 |
-| read_app_library | 拟新增只读工具，库文档过大时启用 | 读取审核目录的固定 API 文档，不安装或执行依赖 |
+| 工具                  | 来源                             | 影响                                          |
+| --------------------- | -------------------------------- | --------------------------------------------- |
+| 文件列表/读取/搜索    | SDK `createWorkspaceTools`       | 只读当前草稿                                  |
+| write_files/edit_file | SDK + ProductWorkspace           | CAS 更新草稿，不碰发布                        |
+| check_app             | 拟新增                           | Schema、路径、依赖、语法和入口校验            |
+| preview_app           | 拟新增                           | 请求宿主准备指定 revision 的草稿预览          |
+| read_preview_events   | 拟新增                           | 读取当前实例有限错误和加载状态                |
+| request_user_input    | 拟新增会话交互                   | 需要明确取舍时询问用户                        |
+| read_app_library      | 拟新增只读工具，库文档过大时启用 | 读取审核目录的固定 API 文档，不安装或执行依赖 |
 
 不注册 `publish_app`、删除项目、读取 Key、任意 fetch、Node shell 或自由文件系统工具。
 

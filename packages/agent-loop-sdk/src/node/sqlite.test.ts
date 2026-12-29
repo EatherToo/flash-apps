@@ -5,6 +5,21 @@ import { describe, expect, it } from 'vitest';
 import { createSQLiteJournal } from './sqlite.js';
 
 describe('SQLite journal', () => {
+  it('rejects an oversized serialized event without advancing the journal sequence', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'flash-sqlite-limit-'));
+    const journal = createSQLiteJournal(join(directory, 'session.sqlite'), { maxEventBytes: 128 });
+    try {
+      const writer = await journal.openWriter('s');
+      await expect(writer.commit({
+        commandId: 'oversized',
+        expectedSequence: 0,
+        events: [{ type: 'run.started', runId: 'r', payload: { text: 'x'.repeat(256) } }],
+      })).rejects.toMatchObject({ code: 'EVENT_TOO_LARGE' });
+      expect(await journal.read('s')).toEqual([]);
+      await writer.close();
+    } finally { journal.dispose(); await rm(directory, { recursive: true, force: true }); }
+  });
+
   it('persists commits, fences writers across store instances and checks command identity', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'flash-sqlite-'));
     const file = join(directory, 'session.sqlite');

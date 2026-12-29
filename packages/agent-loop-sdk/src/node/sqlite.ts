@@ -1,18 +1,36 @@
-import { DatabaseSync } from 'node:sqlite';
+import { createRequire } from 'node:module';
 import { hostname } from 'node:os';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, statSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { newId, SDKError } from '../contracts.js';
 import { validateCommand } from '../journal.js';
 import type { CommitReceipt, JournalEvent, JournalStore } from '../journal.js';
 
-export function createSQLiteJournal(path: string): JournalStore & { dispose(): void } {
+const DatabaseSync: typeof import('node:sqlite').DatabaseSync =
+  createRequire(import.meta.url)('node:sqlite').DatabaseSync;
+
+export interface SQLiteJournalOptions {
+  maxEventBytes?: number;
+}
+
+export function createSQLiteJournal(
+  path: string,
+  options: SQLiteJournalOptions = {},
+): JournalStore & {
+  dispose(): void;
+  walSizeBytes(): number;
+  checkpoint(mode?: 'PASSIVE' | 'TRUNCATE'): void;
+} {
+  if (options.maxEventBytes !== undefined &&
+      (!Number.isSafeInteger(options.maxEventBytes) || options.maxEventBytes < 1))
+    throw new SDKError('INVALID_LIMIT', 'maxEventBytes must be a positive safe integer');
   mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
   db.exec(`
     PRAGMA journal_mode=WAL;
     PRAGMA synchronous=FULL;
     PRAGMA busy_timeout=2000;
+    ${options.maxEventBytes === undefined ? '' : 'PRAGMA wal_autocheckpoint=0;'}
     CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, epoch INTEGER NOT NULL DEFAULT 0, seq INTEGER NOT NULL DEFAULT 0, owner TEXT, pid INTEGER, host TEXT);
     CREATE TABLE IF NOT EXISTS events(session TEXT NOT NULL, seq INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY(session,seq));
     CREATE TABLE IF NOT EXISTS commands(session TEXT NOT NULL, id TEXT NOT NULL, fingerprint TEXT NOT NULL, receipt TEXT NOT NULL, PRIMARY KEY(session,id));
@@ -75,6 +93,12 @@ export function createSQLiteJournal(path: string): JournalStore & { dispose(): v
             const sequence = Number(row.seq);
             if (sequence !== command.expectedSequence) throw new SDKError('SEQUENCE_CONFLICT', 'Journal sequence changed');
             const events = command.events.map((event, index) => ({ ...structuredClone(event), sessionId: id, sequence: sequence + index + 1, timestamp: Date.now() }));
+            if (options.maxEventBytes !== undefined) {
+              for (const event of events) {
+                if (Buffer.byteLength(JSON.stringify(event), 'utf8') > options.maxEventBytes)
+                  throw new SDKError('EVENT_TOO_LARGE', 'Serialized journal event exceeds its configured limit');
+              }
+            }
             const insert = db.prepare('INSERT INTO events(session,seq,body) VALUES(?,?,?)');
             for (const event of events) insert.run(id, event.sequence, JSON.stringify(event));
             const receipt = { lastSequence: sequence + events.length, events };
@@ -86,6 +110,18 @@ export function createSQLiteJournal(path: string): JournalStore & { dispose(): v
         async flush() { assertOwner(); },
         async close() { close(); }
       };
+    },
+    walSizeBytes() {
+      try {
+        return statSync(`${path}-wal`).size;
+      } catch (error) {
+        if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return 0;
+        throw error;
+      }
+    },
+    checkpoint(mode = 'PASSIVE') {
+      if (disposed) throw new SDKError('STORE_CLOSED', 'SQLite store is closed');
+      db.prepare(`PRAGMA wal_checkpoint(${mode})`).get();
     },
     dispose() {
       if (disposed) return;

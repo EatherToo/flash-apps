@@ -160,6 +160,7 @@ OpenCode V2 提供 Scope、运行协调与结构化模型层；本方案使用�
   maxRunDurationMs: 180_000,
   modelRequestTimeoutMs: 90_000,
   toolTimeoutMs: 10_000,
+  maxTotalTokens: Number.MAX_SAFE_INTEGER,
   maxObservationBuffer: 256,
   maxToolModelContentChars: 32_000,
   maxArgumentBytes: 256 * 1024
@@ -167,6 +168,8 @@ OpenCode V2 提供 Scope、运行协调与结构化模型层；本方案使用�
 ```
 
 所有限制在创建 Run 时 resolve 成不可变配置。浏览器挂起后定时器可能延迟；超时依靠绝对 deadline 在每次恢复执行前重新检查，不能只依赖 setTimeout。
+
+`maxTotalTokens` 默认不设累计上限；设为有限值时，Loop 将主请求、重试和自动压缩等辅助请求的 input/output usage 累计，按剩余预算估算输入并限制请求的 `maxOutputTokens`。Provider usage 缺失或不完整时停止后续请求，不将未知量按零处理。估算与供应商用量并非账单精确封顶；`maxModelCalls` 仍是逻辑 Step 的硬上限。
 
 这些配置与生成代码运行器的文件大小、Worker 内存和输入限制是不同层次，不相互替代。
 

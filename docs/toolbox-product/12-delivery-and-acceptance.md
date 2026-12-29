@@ -10,35 +10,36 @@
 
 ## 2. 阶段与依赖
 
-| 阶段 | 依赖 | 实现内容 | 交付与退出条件 |
-| --- | --- | --- | --- |
-| 0：开源集成验证 | 无 | React 19/Vite peer、assistant-ui external-store + SDK、panels、Dexie liveQuery、Zod 导出；锁定版本 | 不接真实付费服务的最小组合可运行；记录许可证和浏览器限制 |
-| A：基础协议与风险验证 | 0 | App Manifest、运行协议、跨 origin sandbox、CSP、Blob/本地模块与审核 CSV 库验证 | 三个小应用实际隔离运行；CSV 使用 PapaParse 而非手写 parser；明确 CPU/网络/离线限制 |
-| B：领域存储与路由 | A 的协议结果 | Repository、迁移、Projects/Drafts/Releases、路由、编辑锁 | 刷新恢复；新页独立运行固定手写 Artifact；双标签只允许单编辑 |
-| C：输入与模型配置 | B | assistant-ui Composer/附件 adapter、pica/file-type、粘贴、ModelCatalog、RHF 配置表单 | 输入可恢复；只有真实可用模型；Key 不持久到项目 |
-| D：SDK 编辑闭环 | B/C | Agent Worker、ProductWorkspace、submission 对账、流式投影 | 使用 ScriptedModel 和真实工具生成草稿，取消/崩溃可恢复 |
-| E：产物与草稿预览 | A/B/D | esbuild-wasm + parse5/css-tree、审核库 resolver、内部检查点、Comlink Worker | 真正生成的 HTML/JS 可预览，过期结果不会替换新预览 |
-| F：发布与应用数据 | B/E | 幂等发布、数据代理、历史发布载入草稿、独立运行 | 多轮对话零发布；确认恰好一个版本；使用不受草稿影响 |
-| G：恢复、备份与交付 | B–F | zip.js 导入导出、配额、升级、只读恢复、vite-plugin-pwa/Workbox | 故障注入通过，备份能恢复真实产物与数据，许可声明齐全 |
-| H：真实 Provider 验证 | C–G | opt-in 接入、图文输入、token 压缩、费用上限 | 真实服务闭环报告，保存失败不误发布，报告不含凭据 |
+| 阶段                      | 依赖                                                                      | 实现内容                                                                                                   | 交付与退出条件                                                                                  |
+| ------------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| 0：开源集成验证           | 无                                                                        | React 19/Vite peer、assistant-ui external-store + SDK、panels、Dexie liveQuery、Zod 导出；锁定版本         | 不接真实付费服务的最小组合可运行；记录许可证和浏览器限制                                        |
+| A：基础协议与风险验证     | 0                                                                         | App Manifest、运行协议、跨 origin sandbox、CSP、Blob/本地模块与审核 CSV 库验证                             | 三个小应用实际隔离运行；CSV 使用 PapaParse 而非手写 parser；明确 CPU/网络/离线限制              |
+| B：领域存储与路由         | A 的协议结果                                                              | Repository、迁移、Projects/Drafts/Releases、路由、编辑锁                                                   | 刷新恢复；新页独立运行固定手写 Artifact；双标签只允许单编辑                                     |
+| C：输入与模型配置         | B                                                                         | assistant-ui Composer/附件 adapter、pica/file-type、粘贴、ModelCatalog、RHF 配置表单                       | 输入可恢复；只有真实可用模型；Key 不持久到项目                                                  |
+| D：SDK 编辑闭环           | B/C                                                                       | Agent Worker、ProductWorkspace、submission 对账、流式投影                                                  | 使用 ScriptedModel 和真实工具生成草稿，取消/崩溃可恢复                                          |
+| E：产物与草稿预览         | A/B/D                                                                     | esbuild-wasm + parse5/css-tree、审核库 resolver、内部检查点、Comlink Worker                                | 真正生成的 HTML/JS 可预览，过期结果不会替换新预览                                               |
+| F：发布与应用数据         | B/E                                                                       | 幂等发布、数据代理、历史发布载入草稿、独立运行                                                             | 多轮对话零发布；确认恰好一个版本；使用不受草稿影响                                              |
+| G：恢复、备份与交付       | B–F                                                                       | zip.js 导入导出、配额、升级、只读恢复、vite-plugin-pwa/Workbox                                             | 故障注入通过，备份能恢复真实产物与数据，许可声明齐全                                            |
+| H：真实 Provider 验证     | C–G                                                                       | opt-in 接入、图文输入、token 压缩、费用上限                                                                | 真实服务闭环报告，保存失败不误发布，报告不含凭据                                                |
+| I：云端 Agent（后续可选） | 本地产品闭环完成；按 [18](18-cloud-agent-runtime-opensandbox.md) 的 C0–C6 | 云端身份与授权、服务端 Journal、对象存储、Node Agent Control Plane、OpenSandbox runner、运行预算与安全运维 | 不静默上传本地数据；跨租户/恢复/隔离/成本验收通过；Docker 验证不替代生产 Kubernetes/VM 后端验收 |
 
 0、A 与 B 是必须的先行验证，不能先接真实模型获得一段看似完成的文本，再倒推发布和隔离。
 
 ## 3. 每模块实现清单
 
-| 模块 | 核心新增文件/对象 | 应有测试 |
-| --- | --- | --- |
-| Contracts | `toolbox-contracts` 的 Schema、errors | 不合法 Manifest、路径、跨边界 payload |
-| 存储 | database、Project/Draft/Release/Blob Repository | 事务回滚、CAS、幂等、迁移 |
-| 应用墙与路由 | router、loaders、LibraryPage、StandalonePage | 真正新标签页、刷新、历史 URL、404 |
-| 输入 | Composer、AttachmentService、InputDraftRepository | 图片校验、粘贴、竞态、持久恢复 |
-| 模型 | ModelCatalog、ProviderRegistry、CredentialVault | 目录失败、能力缺失、Key 域名绑定 |
-| Agent | AgentService、ProductWorkspace、event projector | 写后崩溃、重复请求、cancel/unknown |
-| 草稿与预览 | CheckpointService、ArtifactService、PreviewController | 过期构建、最后可用预览、历史草稿恢复 |
-| 运行器 | runtime bootstrap、RuntimeController、CapabilityBroker | 跨 origin、伪造 port、销毁与资源限制 |
-| 发布 | PublishService、PublishDialog、ReleaseList | 双击、并发、配额失败、hash/CAS 复核 |
-| 数据与文件 | AppDataRepository、file/compute bridge | 跨项目隔离、句柄、手势、数据冲突 |
-| 恢复交付 | package importer/exporter、upgrade coordinator | 压缩炸弹、部分导入、blocked DB、离线 |
+| 模块         | 核心新增文件/对象                                      | 应有测试                              |
+| ------------ | ------------------------------------------------------ | ------------------------------------- |
+| Contracts    | `toolbox-contracts` 的 Schema、errors                  | 不合法 Manifest、路径、跨边界 payload |
+| 存储         | database、Project/Draft/Release/Blob Repository        | 事务回滚、CAS、幂等、迁移             |
+| 应用墙与路由 | router、loaders、LibraryPage、StandalonePage           | 真正新标签页、刷新、历史 URL、404     |
+| 输入         | Composer、AttachmentService、InputDraftRepository      | 图片校验、粘贴、竞态、持久恢复        |
+| 模型         | ModelCatalog、ProviderRegistry、CredentialVault        | 目录失败、能力缺失、Key 域名绑定      |
+| Agent        | AgentService、ProductWorkspace、event projector        | 写后崩溃、重复请求、cancel/unknown    |
+| 草稿与预览   | CheckpointService、ArtifactService、PreviewController  | 过期构建、最后可用预览、历史草稿恢复  |
+| 运行器       | runtime bootstrap、RuntimeController、CapabilityBroker | 跨 origin、伪造 port、销毁与资源限制  |
+| 发布         | PublishService、PublishDialog、ReleaseList             | 双击、并发、配额失败、hash/CAS 复核   |
+| 数据与文件   | AppDataRepository、file/compute bridge                 | 跨项目隔离、句柄、手势、数据冲突      |
+| 恢复交付     | package importer/exporter、upgrade coordinator         | 压缩炸弹、部分导入、blocked DB、离线  |
 
 UI 原型拆分时把当前 `App.tsx` 的页面、Composer、ModelSelector 和面板布局逐步迁入 features，不保留一份 demo store 再另建一份真业务 store 双重驱动页面。
 
@@ -116,15 +117,15 @@ UI 原型拆分时把当前 `App.tsx` 的页面、Composer、ModelSelector 和�
 
 本方案已给默认决策，实施不必因普通选择反复停下询问：
 
-| 事项 | 本期决定 | 以后改变需评估 |
-| --- | --- | --- |
-| 产品数据 | 本机 IndexedDB | 云同步需账号、冲突、加密与版本模型 |
-| 发布含义 | 本浏览器启用 Release | 公网发布需真实上传、认证、撤销与部署事务 |
+| 事项     | 本期决定                                       | 以后改变需评估                              |
+| -------- | ---------------------------------------------- | ------------------------------------------- |
+| 产品数据 | 本机 IndexedDB                                 | 云同步需账号、冲突、加密与版本模型          |
+| 发布含义 | 本浏览器启用 Release                           | 公网发布需真实上传、认证、撤销与部署事务    |
 | 应用代码 | 原生 HTML/CSS/JS + 审核库 alias + 有界本地打包 | 任意 npm/React 生成需另行扩展依赖与隔离策略 |
-| 编辑并发 | 单写者 | 协作需 operation log/合并模型 |
-| 数据升级 | 兼容变更，破坏性升级阻断 | 任意迁移需事务化数据快照与回滚 |
-| 模型权限 | 当前草稿最小作用域 | MCP、外网、第三方 Skills 需新的明确授权 |
-| 安全定位 | 个人自建工具，受限浏览器隔离 | 公开不可信应用市场需更强执行边界 |
-| 离线 | 壳、库、产物分层验证 | 独立域壳无法保证前不宣传全离线 |
+| 编辑并发 | 单写者                                         | 协作需 operation log/合并模型               |
+| 数据升级 | 兼容变更，破坏性升级阻断                       | 任意迁移需事务化数据快照与回滚              |
+| 模型权限 | 当前草稿最小作用域                             | MCP、外网、第三方 Skills 需新的明确授权     |
+| 安全定位 | 个人自建工具，受限浏览器隔离                   | 公开不可信应用市场需更强执行边界            |
+| 离线     | 壳、库、产物分层验证                           | 独立域壳无法保证前不宣传全离线              |
 
 如果 A 阶段验证否定某项运行假设，先更新本组对应文档，再实施；不要通过放宽 sandbox/CSP 或偷偷共享凭据换取 demo 能跑。

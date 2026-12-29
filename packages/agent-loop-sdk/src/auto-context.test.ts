@@ -250,6 +250,36 @@ describe('automatic token-pressure compaction', () => {
     }
   });
 
+  it('charges compaction usage to the cumulative token budget before a primary request', async () => {
+    const journal = createMemoryJournal(), requests: ModelRequest[] = [];
+    await seed(journal, 'token-budget-compaction');
+    const model: ModelAdapter = { id: 'test', async *stream(request) {
+      requests.push(structuredClone(request));
+      yield { type: 'text', delta: request.purpose === 'compaction' ? 'Earlier work.' : 'done' };
+      yield { type: 'usage', usage: request.purpose === 'compaction'
+        ? { inputTokens: 9_999, outputTokens: 1 }
+        : { inputTokens: 20, outputTokens: 2 } };
+      yield { type: 'finish', reason: 'stop' };
+    } };
+    const session = await openSession({
+      sessionId: 'token-budget-compaction',
+      journal,
+      model,
+      modelId: 'm',
+      limits: { maxOutputTokens: 100, maxTotalTokens: 10_000 },
+      context: policy()
+    });
+
+    try {
+      const result = await (await session.start({ text: 'goal' })).result;
+      expect(result.reason).toBe('budget_limit');
+      expect(requests.map(request => request.purpose)).toEqual(['compaction']);
+      expect(result.usage.inputTokensKnown + result.usage.outputTokensKnown).toBe(10_000);
+    } finally {
+      await session.close();
+    }
+  });
+
   it('cancels a live summary without making a main request or committing a fake replacement', async () => {
     const journal = createMemoryJournal();
     await seed(journal, 'cancel');

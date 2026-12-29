@@ -77,13 +77,15 @@ export interface Limits {
   modelRequestTimeoutMs: number;
   toolTimeoutMs: number;
   maxCostUsd: number;
+  maxTotalTokens: number;
   maxOutputTokens: number;
 }
 export function resolveLimits(input: Partial<Limits> = {}): Readonly<Limits> {
   const defaults: Limits = {
     maxModelCalls: 12, maxAttemptsPerStep: 3, maxTotalAttempts: 24, maxAuxiliaryCalls: 2, maxToolCalls: 40,
     maxParallelTools: 1, maxRunDurationMs: 180_000, modelRequestTimeoutMs: 90_000,
-    toolTimeoutMs: 10_000, maxCostUsd: Number.MAX_VALUE, maxOutputTokens: 4096
+    toolTimeoutMs: 10_000, maxCostUsd: Number.MAX_VALUE, maxTotalTokens: Number.MAX_SAFE_INTEGER,
+    maxOutputTokens: 4096
   };
   for (const [key, value] of Object.entries(input)) {
     if (!(key in defaults) || typeof value !== 'number' || !Number.isFinite(value) || value < 0 ||

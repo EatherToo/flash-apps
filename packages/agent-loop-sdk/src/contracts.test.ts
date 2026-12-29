@@ -17,6 +17,8 @@ describe('portable contracts', () => {
       expect(() => resolveLimits({ maxModelCalls: value })).toThrow();
     }
     expect(() => resolveLimits({ maxParallelTools: 0 })).toThrow();
+    expect(() => resolveLimits({ maxTotalTokens: -1 })).toThrow();
+    expect(resolveLimits({ maxTotalTokens: 0 }).maxTotalTokens).toBe(0);
     expect(resolveLimits({ maxModelCalls: 0 }).maxModelCalls).toBe(0);
     expect(resolveLimits().maxParallelTools).toBe(1);
   });

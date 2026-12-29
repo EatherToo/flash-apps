@@ -11,7 +11,7 @@
     "dev:toolbox": "pnpm --parallel --filter @flash/toolbox --filter @flash/app-runtime dev",
     "test:toolbox": "pnpm --filter @flash/agent-loop build && pnpm exec vitest run packages/toolbox-contracts packages/toolbox-core && pnpm --filter @flash/toolbox test:ui && pnpm --filter @flash/toolbox test:offline && pnpm --filter @flash/toolbox test:upgrade",
     "test": "pnpm --filter @flash/agent-loop build && pnpm test:unit",
-    "test:unit": "vitest run",
+    "test:unit": "pnpm --filter @flash/cloud-agent-service build && vitest run",
     "check:architecture": "node scripts/check-architecture.mjs",
     "test:watch": "vitest",
     "typecheck": "pnpm -r --if-present typecheck",

@@ -2,6 +2,7 @@ export * from './index.js';
 export { createNodeHost } from './node/host.js';
 export type { NodeHostOptions } from './node/host.js';
 export { createSQLiteJournal } from './node/sqlite.js';
+export type { SQLiteJournalOptions } from './node/sqlite.js';
 export { NodeWorkspace, createNodeSkillSource } from './node/workspace.js';
 export { runCommand, createNodeSkillExecutor } from './node/process.js';
 export type { CommandRequest, CommandResult } from './node/process.js';

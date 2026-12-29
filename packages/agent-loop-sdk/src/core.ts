@@ -7,7 +7,7 @@ import { runModelStep } from './model.js';
 import { executeTools } from './tools.js';
 import type { ToolExecutionOptions } from './tools.js';
 import { normalizeImageArray } from './images.js';
-import { resolveContextPolicy } from './context-pressure.js';
+import { estimateRequestTokens, resolveContextPolicy } from './context-pressure.js';
 import type { AutoContextOptions, ContextMeasurement } from './context-pressure.js';
 import { AutoCompactor } from './auto-compaction.js';
 
@@ -48,6 +48,8 @@ export async function runLoop(ctx: LoopDependencies): Promise<LoopOutcome> {
 async function runLoopInternal(ctx: LoopDependencies, usage: UsageRecord[]): Promise<LoopOutcome> {
   const pricedBudget = ctx.limits.maxCostUsd > 0 && ctx.limits.maxCostUsd < Number.MAX_VALUE;
   if (pricedBudget && !ctx.estimateCost) throw new SDKError('COST_ESTIMATOR_REQUIRED', 'A USD budget requires a cost estimator/pricing policy');
+  const policy = resolveContextPolicy(ctx.context, ctx.model.contextWindowTokens, ctx.limits);
+  const tokenBudgetEnabled = ctx.limits.maxTotalTokens < Number.MAX_SAFE_INTEGER;
   let usedTools = 0, attempts = 0, auxiliaryCalls = 0, storageFailure = false;
   const commit = async (events: PendingEvent[]) => {
     try { await ctx.commit(events.map(event => ({ ...event, runId: ctx.runId }))); }
@@ -61,11 +63,36 @@ async function runLoopInternal(ctx: LoopDependencies, usage: UsageRecord[]): Pro
     const total = aggregateUsage(usage);
     if (pricedBudget && usage.some(record => !record.cost)) return 'budget_unverifiable';
     if (total.knownCostUsd + total.estimatedCostUsd >= ctx.limits.maxCostUsd) return 'budget_limit';
+    if (tokenBudgetEnabled) {
+      if (usage.some(record => record.completeness !== 'complete' || record.inputTokens === undefined || record.outputTokens === undefined))
+        return 'budget_unverifiable';
+      if (total.inputTokensKnown + total.outputTokensKnown >= ctx.limits.maxTotalTokens)
+        return 'budget_limit';
+    }
     return undefined;
+  };
+  const budgetRequest = (request: ModelRequest): ModelRequest | undefined => {
+    if (!tokenBudgetEnabled) return request;
+    if (spendingReason()) return;
+    const total = aggregateUsage(usage);
+    const estimate = policy?.estimateTokens
+      ? policy.estimateTokens(structuredClone(request))
+      : estimateRequestTokens(request, policy?.imageTokens);
+    if (!Number.isSafeInteger(estimate) || estimate < 0)
+      throw new SDKError('INVALID_TOKEN_ESTIMATE', 'Token budget estimator returned an invalid value');
+    const outputReserve = ctx.limits.maxTotalTokens - total.inputTokensKnown - total.outputTokensKnown - estimate;
+    if (outputReserve < 1) return;
+    return {
+      ...request,
+      maxOutputTokens: Math.min(request.maxOutputTokens, outputReserve)
+    };
   };
   const runRequest = async (request: ModelRequest, step: number) => {
     const spend = spendingReason();
     if (spend) throw new SDKError(spend.toUpperCase(), 'Run monetary budget prevents another request');
+    const limitedRequest = budgetRequest(request);
+    if (!limitedRequest) throw new SDKError('TOKEN_BUDGET_LIMIT', 'Run token budget cannot admit another model request');
+    request = limitedRequest;
     if (attempts >= ctx.limits.maxTotalAttempts) throw new SDKError('ATTEMPT_LIMIT', 'Run attempt limit reached');
     const auxiliary = request.purpose === 'compaction';
     if (auxiliary) {
@@ -77,7 +104,7 @@ async function runLoopInternal(ctx: LoopDependencies, usage: UsageRecord[]): Pro
     try {
       return await runModelStep(ctx.model, request, {
         signal: deadline.signal,
-        maxAttempts: Math.min(ctx.limits.maxAttemptsPerStep, ctx.limits.maxTotalAttempts - attempts, pricedBudget || auxiliary ? 1 : Infinity),
+        maxAttempts: Math.min(ctx.limits.maxAttemptsPerStep, ctx.limits.maxTotalAttempts - attempts, pricedBudget || tokenBudgetEnabled || auxiliary ? 1 : Infinity),
         estimateCost: ctx.estimateCost,
         onAttemptStart: async attemptId => { attempts++; await commit([{ type: 'attempt.started', payload: { attemptId, step, purpose: request.purpose ?? 'main', provider: ctx.model.id, model: ctx.modelId } }]); },
         onAttempt: async attempt => {
@@ -103,7 +130,6 @@ async function runLoopInternal(ctx: LoopDependencies, usage: UsageRecord[]): Pro
       throw error;
     } finally { deadline.dispose(); }
   };
-  const policy = resolveContextPolicy(ctx.context, ctx.model.contextWindowTokens, ctx.limits);
   let currentStep = 0;
   const compactor = policy ? new AutoCompactor({
     policy, signal: ctx.signal, messages: ctx.messages,
@@ -141,7 +167,7 @@ async function runLoopInternal(ctx: LoopDependencies, usage: UsageRecord[]): Pro
         request = admitted.request; measurement = admitted.measurement;
       } catch (error) {
         if (!storageFailure && !ctx.signal.aborted && error instanceof SDKError) {
-          const reasons: Record<string, string> = { CONTEXT_LIMIT: 'context_limit', ATTEMPT_LIMIT: 'attempt_limit', BUDGET_LIMIT: 'budget_limit', BUDGET_UNVERIFIABLE: 'budget_unverifiable' };
+          const reasons: Record<string, string> = { CONTEXT_LIMIT: 'context_limit', ATTEMPT_LIMIT: 'attempt_limit', BUDGET_LIMIT: 'budget_limit', BUDGET_UNVERIFIABLE: 'budget_unverifiable', TOKEN_BUDGET_LIMIT: 'budget_limit' };
           if (reasons[error.code]) return stop(reasons[error.code]!);
         }
         throw error;
@@ -151,14 +177,15 @@ async function runLoopInternal(ctx: LoopDependencies, usage: UsageRecord[]): Pro
     const afterCompactionSpend = spendingReason();
     if (afterCompactionSpend) return stop(afterCompactionSpend);
     if (attempts >= ctx.limits.maxTotalAttempts) return stop('attempt_limit');
+    const limitedRequest = budgetRequest(request);
+    if (!limitedRequest) return stop(spendingReason() ?? 'budget_limit');
+    request = limitedRequest;
     await commit([{ type: 'step.started', payload: jsonData({ step, request }) }]);
     const { response } = await runRequest(request, step);
     if (compactor && measurement) compactor.observe(usage.at(-1), measurement);
     const assistant: Message = { id: newId(), role: 'assistant', content: response.text, toolCalls: response.toolCalls, ...(response.native ? { native: response.native } : {}) };
     await commit([{ type: 'message.committed', payload: jsonData({ message: assistant }) }]);
-    const cost = aggregateUsage(usage);
-    const budgetReason = pricedBudget && usage.some(record => !record.cost) ? 'budget_unverifiable'
-      : cost.knownCostUsd + cost.estimatedCostUsd >= ctx.limits.maxCostUsd ? 'budget_limit' : undefined;
+    const budgetReason = spendingReason();
     if (budgetReason) {
       await commit(response.toolCalls.map(call => ({
         type: 'message.committed', payload: jsonData({ message: { id: newId(), role: 'tool', toolCallId: call.id, name: call.name, content: `Not dispatched: ${budgetReason}` } })

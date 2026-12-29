@@ -20,6 +20,7 @@
 | `packages/agent-loop-sdk/src/` | 通用会话、模型协议、工具调度、Journal、上下文压缩及平台宿主 |
 | `packages/toolbox-contracts/src/` | 产品实体、格式、协议、校验与内容 Hash；不依赖 UI、数据库或 SDK |
 | `packages/toolbox-core/src/` | Flash 产品用例、事务、生成装配、隔离运行和数据维护；不依赖 React |
+| `packages/cloud-agent-service/src/` | Node-only 云端身份授权、Agent 服务边界与持久化 adapter；不依赖浏览器 UI 或产品 Dexie Core |
 | `apps/toolbox/src/product/` | 真实产品页面、浏览器交互与应用依赖装配 |
 | `apps/toolbox/src/prototype/` | 仅开发环境启用的原型、示例数据和原型状态 |
 | `apps/runtime/` | 独立 origin 的运行壳；不可引入宿主产品服务 |
@@ -34,6 +35,7 @@
 - SDK `providers/`：`ModelProvider` 抽象类与 Responses、Chat Completions、Anthropic 三个实现。协议编码/解析属于各实现；HTTP 共性使用组合；重试、超时、预算和工具调度仍由执行层负责。
 - SDK `session/`：SessionPort、输入恢复和中断恢复。`AgentSession` 保持唯一执行权；Host 用关闭通知管理所有权，不覆盖 Session 方法。
 - SDK `content-types.ts`：平台无关消息内容类型。`images.ts` 负责内容转换、图片校验，不反向拥有公共消息契约。
+- `packages/cloud-agent-service/`：云端 Node 服务端适配器与产品持久化；复用 SDK 公共 Session API，不实现第二套 Agent Loop，不导入 `toolbox-core`、React 或浏览器页面。
 - Core `models/`：端点边界、内存凭据、目录发现、服务配置、Adapter 装配、产品错误提示。
 - Core `projects/`：项目、编辑租约、快照、工作区、检查点、依赖锁、恢复、发布和预览查询。
 - Core `persistence/`：Dexie schema、存储行、不可变 Blob 和二进制适配。事务由用例拥有，不给每张表包通用 Repository。
@@ -70,6 +72,7 @@ Core 仅通过 `@flash/toolbox-core` 公共入口导出，包内直接引用所�
 - 执行展示只使用真实事件。公开思考摘要可以展示；加密 reasoning 只做原生回放，不解密、不展示，也不伪造内部思考。
 - 流式工具参数是提案，不能标为已执行。文件差异必须来自该操作的 before/after 引用及 Hash；缺证据时明确说明。
 - SDK Journal 与产品 Dexie 的职责保持分离。不要用 Zustand 再保存一份权威会话/文件/队列数据。
+- 云端执行仅通过显式云端服务启用；`@flash/cloud-agent-service` 是 Node-only 包，浏览器只通过认证 API 通信，不直接导入该包或连接 OpenSandbox。
 - 不可信应用保持独立 origin、opaque sandbox、CSP 和 capability 边界。文件选择/下载必须经宿主用户交互；计算保持有界及可取消。
 - PWA 生命周期归 Workbox；产品只管理同意、输入 flush、资源清理和缓存可读性，不另写一套缓存后端。
 

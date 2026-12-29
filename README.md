@@ -56,6 +56,7 @@ pnpm --filter @flash/browser-example dev
 | `@flash/agent-loop/providers` | OpenAI Responses / Chat Completions / Anthropic Adapter |
 | `@flash/agent-loop/images` | 跨平台图片源、图文内容与大小/MIME 校验 |
 | `@flash/agent-loop/testing` | ScriptedModel、响应夹具、内存测试工厂 |
+| `@flash/cloud-agent-service` | Node-only SQLite ProductStore/Draft CAS 与本地内容寻址 BlobStore adapters |
 
 浏览器入口的生产依赖图由测试验证，不包含 Node、SQLite 或 stdio。Node 使用内置 `node:sqlite`，无需安装 SQLite native addon。
 
@@ -176,6 +177,8 @@ const session = await host.createSession({
 - `session.compact({ keepRecentGroups: 4 })` 在 idle 时生成并持久化摘要；摘要请求单独记账。
 
 设置 `limits.maxCostUsd` 时必须提供 `estimateCost(usage)`；返回每次请求的估算美元费用。无法确定费用时返回 `undefined`，SDK 会停止后续派发并报告 `budget_unverifiable`。在途模型请求仍可能超出软预算。
+
+设置有限的 `limits.maxTotalTokens` 可限制 Run 的累计 input/output token 用量；SDK 会基于输入估算限制每次请求的输出额度，并累计主请求及压缩等辅助请求。用量缺失或不完整时会停止后续请求并报告 `budget_unverifiable`。默认 `Number.MAX_SAFE_INTEGER` 表示不启用该累计限制。
 
 工具结果未知时，Loop 返回 `recovery_required`。宿主核查实际副作用后可以调用 `session.reconcile()`；SDK 不自动重放该操作。
 
