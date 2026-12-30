@@ -1,7 +1,5 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "react-router";
-import { useLiveQuery } from "dexie-react-hooks";
-import { database } from "./infrastructure/app-context";
 import { errorText } from "./infrastructure/browser-utils";
 import {
   checkOfflineResources,
@@ -15,12 +13,7 @@ export function OfflineStatus() {
     [error, setError] = useState("");
   const location = useLocation();
   const { available, prepared, cacheUnavailable } = offlineSnapshot();
-  const running =
-    useLiveQuery(() =>
-      database.drafts
-        .filter((draft) => draft.generationState === "running")
-        .count(),
-    ) ?? 0;
+  const running = 0;
   useEffect(() => {
     const network = () => {
         setOnline(navigator.onLine);
@@ -41,7 +34,7 @@ export function OfflineStatus() {
     <aside className="offline-status" role="status">
       {!online && (
         <span>
-          当前离线，可查看本机内容。模型生成需要联网。
+          当前离线。云端应用需要联网后才能查看和生成。
           {prepared ? "平台壳已缓存。" : ""}
         </span>
       )}

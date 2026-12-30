@@ -9,6 +9,7 @@ class FakeWorkerPort implements WorkerProcessPort {
   readonly sent: unknown[] = [];
 
   onSend?: (message: WorkerRequest) => void;
+  onShutdown?: () => void;
 
   onMessage(listener: (message: unknown) => void): () => void {
     this.messageListeners.add(listener);
@@ -29,7 +30,8 @@ class FakeWorkerPort implements WorkerProcessPort {
       message.type === "shutdown"
     ) {
       this.reply({ version: 1, type: "stopped" });
-      this.terminate();
+      if (this.onShutdown) this.onShutdown();
+      else this.terminate();
       return;
     }
     const request = message as WorkerRequest;
@@ -65,9 +67,16 @@ describe("CloudWorkerClient", () => {
             id: "project-a",
             ownerUserId: "user-a",
             name: "Alpha",
+            description: "",
+            icon: "Grid2X2",
+            currentReleaseId: null,
+            pinned: false,
+            deletedAt: null,
+            lastOpenedAt: null,
             draftRevision: "revision-a",
             writerEpoch: 0,
             createdAt: 1,
+            updatedAt: 1,
           },
         },
       });
@@ -87,6 +96,16 @@ describe("CloudWorkerClient", () => {
     const pending = client.createProject({ ownerUserId: "user-a", name: "Alpha" });
     port.terminate(new Error("worker stopped"));
     await expect(pending).rejects.toMatchObject({ code: "WORKER_UNAVAILABLE" });
+  });
+
+  it("treats a Worker exit caused by shutdown as an expected stop", async () => {
+    const port = new FakeWorkerPort();
+    const client = new CloudWorkerClient(port, { startupTimeoutMs: 100 });
+    port.reply({ version: 1, type: "ready" });
+    await client.ready;
+    port.onShutdown = () => port.terminate(new Error("Worker exited (SIGTERM)"));
+
+    await expect(client.close()).resolves.toBeUndefined();
   });
 
   it("routes Session and Run lifecycle requests through the supervised Worker", async () => {
@@ -135,6 +154,7 @@ describe("CloudWorkerClient", () => {
       sessionId: "session-a",
       clientRequestId: "request-1",
       text: "Hello",
+      modelId: "scripted",
     });
     expect(receipt).toEqual({ runId: "run-a", submissionId: "submission-a", duplicate: false });
     await expect(client.getRun({ userId: "user-a", runId: "run-a" }))

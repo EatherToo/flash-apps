@@ -32,6 +32,18 @@ it("rejects upward dependencies and Worker imports of page services", () => {
       "../prototype/store",
     ),
   ).toBeTruthy();
+  expect(
+    dependencyViolation(
+      "packages/toolbox-compiler/src/compile-artifact.ts",
+      "@flash/toolbox-core",
+    ),
+  ).toBeTruthy();
+  expect(
+    dependencyViolation(
+      "packages/cloud-agent-service/src/cloud-publisher.ts",
+      "@flash/toolbox-core",
+    ),
+  ).toBeTruthy();
 });
 it("allows existing public contracts and downward composition", () => {
   expect(

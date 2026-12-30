@@ -25,11 +25,6 @@ export class AllowlistPrincipalResolver {
     this.allowedEmails = new Set(
       allowedEmails.map((email) => email.trim().toLowerCase()).filter(Boolean),
     );
-    if (this.allowedEmails.size === 0)
-      throw new PrincipalResolutionError(
-        "ALLOWLIST_REQUIRED",
-        "At least one allowed email must be configured",
-      );
   }
 
   async resolve(headers: Headers): Promise<AuthenticatedPrincipal | null> {
@@ -40,7 +35,8 @@ export class AllowlistPrincipalResolver {
       !session.user.id.trim() ||
       typeof session.user.email !== "string" ||
       !session.user.emailVerified ||
-      !this.allowedEmails.has(session.user.email.trim().toLowerCase())
+      (this.allowedEmails.size > 0 &&
+        !this.allowedEmails.has(session.user.email.trim().toLowerCase()))
     )
       return null;
 

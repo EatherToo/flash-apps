@@ -1,6 +1,8 @@
 # 19 · 云端用户系统与认证授权方案
 
-> 状态：方案设计，尚未实现。本文将账号、认证、Session 与账号删除作为可单独实施的云端基础能力。云端 Agent、Project/Draft、OpenSandbox 和运行恢复见 [18：云端 Agent 运行方案](18-cloud-agent-runtime-opensandbox.md)。
+> 状态：认证、授权与账号生命周期已落地（`auth.ts`、`identity.ts`、`authorization.ts`、`email-adapter.ts`）。Better Auth 邮箱/密码注册与验证、allowlist 为空时公开注册（仍强制邮箱验证）、allowlist 外邮箱拒绝、登录/登出与 Session 失效、注册/登录/验证/密码重置限速规则、生产邮件 HTTP adapter（`CLOUD_EMAIL_API_KEY`/`CLOUD_EMAIL_FROM`/`CLOUD_EMAIL_API_URL`，开发仅写本地验证链接 outbox）、前端邮箱验证页、401 清理 UI 状态并跳转登录、403 Origin 提示均已接入。
+>
+> 账号删除已实现为持久 `deletion_operations` 操作：先置待删除阻止云端 API 继续使用，取消并清理活动 Run/Sandbox/Journal、删除 Project/Session 数据、执行不可达 Blob GC，最后删除认证账号并撤销 Session；任一阶段失败保留可重试状态，`GET /api/cloud/account/deletion/:operationId` 返回未完成资源状态，只有全部完成才报告 `completed`。前端账号设置提供密码确认、失败提示与同 `operationId` 重试。本文将账号、认证、Session 与账号删除作为可单独实施的云端基础能力；云端 Agent、Project/Draft、OpenSandbox 和运行恢复见 [18：云端 Agent 运行方案](18-cloud-agent-runtime-opensandbox.md)。
 
 ## 1. 范围与决策
 

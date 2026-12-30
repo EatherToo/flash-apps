@@ -80,6 +80,133 @@ describe("createPrivateAuth", () => {
     expect(await sessionResponse.json()).toMatchObject({ user: { emailVerified: true } });
   });
 
+  it("invalidates the session when signing out", async () => {
+    const verification: string[] = [];
+    const auth = await createAuth({ emailVerificationSink: ({ url }) => { verification.push(url); } });
+    await auth.handler(new Request("http://localhost:3000/api/auth/sign-up/email", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://localhost:3000" },
+      body: JSON.stringify({ name: "Alpha", email: "alpha@example.com", password: "A-safe-test-password-123!" }),
+    }));
+    await auth.handler(new Request(verification[0]!));
+    const signedIn = await auth.handler(new Request("http://localhost:3000/api/auth/sign-in/email", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://localhost:3000" },
+      body: JSON.stringify({ email: "alpha@example.com", password: "A-safe-test-password-123!" }),
+    }));
+    const cookie = signedIn.headers.getSetCookie().map((value) => value.split(";")[0]).join("; ");
+    const signedOut = await auth.handler(new Request("http://localhost:3000/api/auth/sign-out", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://localhost:3000", cookie },
+      body: "{}",
+    }));
+    expect(signedOut.status).toBe(200);
+    const session = await auth.handler(new Request("http://localhost:3000/api/auth/get-session", {
+      headers: { cookie },
+    }));
+    expect(await session.json()).toBeNull();
+  });
+
+  it("deletes the authenticated account and its sessions after password confirmation", async () => {
+    const verification: string[] = [];
+    const auth = await createAuth({ emailVerificationSink: ({ url }) => { verification.push(url); } });
+    await auth.handler(new Request("http://localhost:3000/api/auth/sign-up/email", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://localhost:3000" },
+      body: JSON.stringify({ name: "Alpha", email: "alpha@example.com", password: "A-safe-test-password-123!" }),
+    }));
+    await auth.handler(new Request(verification[0]!));
+    const signedIn = await auth.handler(new Request("http://localhost:3000/api/auth/sign-in/email", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://localhost:3000" },
+      body: JSON.stringify({ email: "alpha@example.com", password: "A-safe-test-password-123!" }),
+    }));
+    const headers = new Headers({
+      cookie: signedIn.headers.getSetCookie().map((cookie) => cookie.split(";")[0]).join("; "),
+    });
+
+    await expect(auth.deleteAccount(headers, "wrong-password")).rejects.toMatchObject({
+      code: "ACCOUNT_DELETE_REJECTED",
+    });
+    await auth.deleteAccount(headers, "A-safe-test-password-123!");
+    const session = await auth.handler(new Request("http://localhost:3000/api/auth/get-session", { headers }));
+    expect(await session.json()).toBeNull();
+    const signInAgain = await auth.handler(new Request("http://localhost:3000/api/auth/sign-in/email", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://localhost:3000" },
+      body: JSON.stringify({ email: "alpha@example.com", password: "A-safe-test-password-123!" }),
+    }));
+    expect(signInAgain.status).toBeGreaterThanOrEqual(400);
+  });
+
+  it("supports public registration when the allowlist is empty while still requiring verification", async () => {
+    const verification: string[] = [];
+    const auth = await createAuth({
+      allowedEmails: [],
+      emailVerificationSink: ({ url }) => { verification.push(url); },
+    });
+    const signup = await auth.handler(new Request("http://localhost:3000/api/auth/sign-up/email", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://localhost:3000" },
+      body: JSON.stringify({ name: "Public", email: "outsider@example.com", password: "A-safe-test-password-123!" }),
+    }));
+    expect(signup.status).toBe(200);
+    expect(await signup.json()).toMatchObject({ user: { emailVerified: false } });
+    expect(verification).toHaveLength(1);
+    const unverified = await auth.handler(new Request("http://localhost:3000/api/auth/sign-in/email", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://localhost:3000" },
+      body: JSON.stringify({ email: "outsider@example.com", password: "A-safe-test-password-123!" }),
+    }));
+    expect(unverified.status).toBe(403);
+  });
+
+  it("rate limits repeated auth attempts by IP and path", async () => {
+    const auth = await createAuth({
+      rateLimit: {
+        enabled: true,
+        window: 60,
+        max: 100,
+        customRules: { "/sign-in/email": { window: 60, max: 2 } },
+      },
+    });
+    const attempt = () => auth.handler(new Request("http://localhost:3000/api/auth/sign-in/email", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "http://localhost:3000",
+        "x-forwarded-for": "203.0.113.10",
+      },
+      body: JSON.stringify({ email: "alpha@example.com", password: "wrong-password-123!" }),
+    }));
+    const statuses: number[] = [];
+    for (let index = 0; index < 3; index += 1) statuses.push((await attempt()).status);
+    expect(statuses).toContain(429);
+  });
+
+  it("rate limits repeated auth attempts by normalized email even across client IPs", async () => {
+    const auth = await createAuth({
+      rateLimit: {
+        enabled: true,
+        window: 60,
+        max: 100,
+      },
+    });
+    const attempt = (index: number) => auth.handler(new Request("http://localhost:3000/api/auth/sign-in/email", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: "http://localhost:3000",
+        "x-forwarded-for": `203.0.113.${index + 1}`,
+      },
+      body: JSON.stringify({ email: "Alpha@Example.com", password: "wrong-password-123!" }),
+    }));
+    const statuses: number[] = [];
+    for (let index = 0; index < 11; index += 1) statuses.push((await attempt(index)).status);
+    expect(statuses.at(-1)).toBe(429);
+    expect(statuses.slice(0, 10)).not.toContain(429);
+  });
+
   it("rejects weak secrets and insecure non-local public origins", async () => {
     await expect(createAuth({ secret: "too-short" })).rejects.toMatchObject({
       code: "INVALID_AUTH_CONFIG",

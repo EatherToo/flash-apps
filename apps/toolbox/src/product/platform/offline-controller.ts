@@ -3,10 +3,8 @@ import {
   createPlatformUpdateGate,
   hasReadableOfflineResources,
 } from "@flash/toolbox-core";
-import { database } from "../infrastructure/app-context";
 import { errorText } from "../infrastructure/browser-utils";
 import { useProductUI } from "../ui-state";
-import { flushAllInputDrafts } from "../input-persistence";
 import { settlePageResources } from "../page-resources";
 
 let update: ((reloadPage?: boolean) => Promise<void>) | undefined;
@@ -60,15 +58,9 @@ export async function checkOfflineResources() {
 }
 export const updateGate = createPlatformUpdateGate({
   async canReload() {
-    return (
-      location.pathname === "/" &&
-      !useProductUI.getState().databaseOutdated &&
-      (await database.drafts
-        .filter((draft) => draft.generationState === "running")
-        .count()) === 0
-    );
+    return location.pathname === "/";
   },
-  flushInputs: flushAllInputDrafts,
+  async flushInputs() {},
   settleResources: settlePageResources,
   async activate() {
     await update?.(true);

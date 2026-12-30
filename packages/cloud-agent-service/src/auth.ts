@@ -14,12 +14,26 @@ export interface PrivateAuthOptions {
   publicBaseUrl: string;
   allowedEmails: readonly string[];
   emailVerificationSink?: (input: { user: { id: string; email: string }; url: string }) => Promise<void> | void;
+  passwordResetSink?: (input: { user: { id: string; email: string }; url: string }) => Promise<void> | void;
+  rateLimit?: {
+    enabled?: boolean;
+    window?: number;
+    max?: number;
+    customRules?: Record<string, { window: number; max: number }>;
+  };
 }
 
 export class AuthConfigurationError extends Error {
   constructor(readonly code: string, message: string) {
     super(message);
     this.name = "AuthConfigurationError";
+  }
+}
+
+export class AuthOperationError extends Error {
+  constructor(readonly code: string, message: string) {
+    super(message);
+    this.name = "AuthOperationError";
   }
 }
 
@@ -39,8 +53,6 @@ export async function createPrivateAuth(options: PrivateAuthOptions) {
     throw new AuthConfigurationError("INVALID_AUTH_CONFIG", "Auth secret must be at least 32 characters");
 
   const allowedEmails = options.allowedEmails.map((email) => email.trim().toLowerCase()).filter(Boolean);
-  if (allowedEmails.length === 0)
-    throw new AuthConfigurationError("INVALID_AUTH_CONFIG", "At least one allowlisted email is required");
 
   const databasePath = options.databasePath === ":memory:"
     ? options.databasePath
@@ -56,7 +68,49 @@ export async function createPrivateAuth(options: PrivateAuthOptions) {
       PRAGMA synchronous=FULL;
       PRAGMA busy_timeout=2000;
     `);
-    const auth = betterAuth({
+    const emailAttempts = new Map<string, number[]>();
+  const emailRateRules: Record<string, { windowMs: number; max: number }> = {
+    "/sign-up/email": { windowMs: 60_000, max: 5 },
+    "/sign-in/email": { windowMs: 60_000, max: 10 },
+    "/send-verification-email": { windowMs: 60_000, max: 5 },
+    "/request-password-reset": { windowMs: 60_000, max: 5 },
+    "/reset-password": { windowMs: 60_000, max: 5 },
+  };
+  async function handler(request: Request): Promise<Response> {
+    const path = new URL(request.url).pathname.replace(/^\/api\/auth/, "");
+    const rule = emailRateRules[path];
+    if (rule && request.method === "POST") {
+      let email = "";
+      try {
+        const body = await request.clone().json() as { email?: unknown };
+        if (typeof body.email === "string") email = body.email.trim().toLowerCase();
+      } catch {
+        email = "";
+      }
+      if (email) {
+        const now = Date.now();
+        const key = `${path}:${email}`;
+        const attempts = (emailAttempts.get(key) ?? []).filter((time) => now - time < rule.windowMs);
+        if (attempts.length >= rule.max) {
+          emailAttempts.set(key, attempts);
+          return new Response(JSON.stringify({ message: "Too many requests" }), {
+            status: 429,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        attempts.push(now);
+        emailAttempts.set(key, attempts);
+        if (emailAttempts.size > 10_000) {
+          for (const [attemptKey, times] of emailAttempts) {
+            if (!times.some((time) => now - time < rule.windowMs)) emailAttempts.delete(attemptKey);
+          }
+        }
+      }
+    }
+    return auth.handler(request);
+  }
+
+  const auth = betterAuth({
       database,
       secret: options.secret,
       baseURL: publicUrl.origin,
@@ -65,6 +119,9 @@ export async function createPrivateAuth(options: PrivateAuthOptions) {
         enabled: true,
         disableSignUp: false,
         requireEmailVerification: true,
+        async sendResetPassword({ user, url }) {
+          await service.passwordResetSink?.({ user: { id: user.id, email: user.email }, url });
+        },
       },
       emailVerification: {
         sendOnSignUp: true,
@@ -72,11 +129,27 @@ export async function createPrivateAuth(options: PrivateAuthOptions) {
           await service.emailVerificationSink?.({ user: { id: user.id, email: user.email }, url });
         },
       },
+      user: {
+        deleteUser: { enabled: true },
+      },
+      rateLimit: {
+        enabled: options.rateLimit?.enabled ?? true,
+        window: options.rateLimit?.window ?? 60,
+        max: options.rateLimit?.max ?? 100,
+        customRules: options.rateLimit?.customRules ?? {
+          "/sign-in/email": { window: 60, max: 10 },
+          "/sign-up/email": { window: 60, max: 20 },
+          "/send-verification-email": { window: 60, max: 5 },
+          "/request-password-reset": { window: 60, max: 5 },
+          "/reset-password": { window: 60, max: 5 },
+        },
+      },
       databaseHooks: {
         user: {
           create: {
             async before(user) {
-              return options.allowedEmails.includes(String(user.email).trim().toLowerCase());
+              if (allowedEmails.length === 0) return true;
+              return allowedEmails.includes(String(user.email).trim().toLowerCase());
             },
           },
         },
@@ -119,7 +192,35 @@ export async function createPrivateAuth(options: PrivateAuthOptions) {
       sessions,
       principalResolver,
       emailVerificationSink: options.emailVerificationSink,
-      handler: (request: Request) => auth.handler(request),
+      passwordResetSink: options.passwordResetSink,
+      handler,
+      async verifyPassword(headers: Headers, password: string): Promise<void> {
+        const session = await auth.api.getSession({ headers });
+        if (!session)
+          throw new AuthOperationError("AUTH_REQUIRED", "Authentication is required");
+        if (typeof password !== "string" || password.length === 0)
+          throw new AuthOperationError("ACCOUNT_DELETE_REJECTED", "Password is required");
+        const account = await context.internalAdapter.findCredentialAccount(session.user.id);
+        if (!account?.password)
+          throw new AuthOperationError("ACCOUNT_DELETE_REJECTED", "Credential account is not available");
+        const valid = await context.password.verify({ hash: account.password, password });
+        if (!valid)
+          throw new AuthOperationError("ACCOUNT_DELETE_REJECTED", "Password is incorrect");
+      },
+      async deleteAccount(headers: Headers, password?: string): Promise<void> {
+        const session = await auth.api.getSession({ headers });
+        if (!session)
+          throw new AuthOperationError("AUTH_REQUIRED", "Authentication is required");
+        try {
+          await auth.api.deleteUser({
+            headers,
+            body: password === undefined ? {} : { password },
+          });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "Account deletion failed";
+          throw new AuthOperationError("ACCOUNT_DELETE_REJECTED", message);
+        }
+      },
       dispose() {
         if (disposed) return;
         database.close();

@@ -6,8 +6,6 @@ interface Preferences {
   settingsSection: "models" | "data";
   selected: { providerId: string; modelId: string } | null;
   toast: string | null;
-  databaseOutdated: boolean;
-  setDatabaseOutdated(value: boolean): void;
   setCollapsed(value: boolean): void;
   setSettingsOpen(value: boolean, section?: "models" | "data"): void;
   setSettingsSection(value: "models" | "data"): void;
@@ -20,8 +18,6 @@ export const useProductUI = create<Preferences>((set) => ({
   settingsOpen: false,
   settingsSection: "models",
   toast: null,
-  databaseOutdated: false,
-  setDatabaseOutdated: (databaseOutdated) => set({ databaseOutdated }),
   setCollapsed: (collapsed) => {
     preferences.sidebarCollapsed.write(collapsed);
     set({ collapsed });

@@ -35,6 +35,12 @@ export function dependencyViolation(file, specifier) {
   )
     return "Product core must not depend on presentation";
   if (
+    file.startsWith("packages/toolbox-compiler/") &&
+    (/^@flash\/(?:toolbox-core|agent-loop)|^apps\//.test(specifier) ||
+      /^(?:react(?:-dom)?|dexie|zustand)(?:\/|$)/.test(specifier))
+  )
+    return "Compiler must remain a pure, platform-neutral package";
+  if (
     file.startsWith("packages/cloud-agent-service/") &&
     (/^(?:react(?:-dom)?(?:\/|$)|@assistant-ui\/|@radix-ui\/|zustand$)/.test(specifier) ||
       /^@flash\/toolbox-core(?:\/|$)/.test(specifier) ||

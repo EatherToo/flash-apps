@@ -1,0 +1,24 @@
+{
+  "name": "@flash/toolbox-compiler",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@flash/toolbox-contracts": "workspace:*",
+    "acorn": "^8.15.0",
+    "css-tree": "3.2.1",
+    "esbuild-wasm": "0.28.2",
+    "parse5": "8.1.1"
+  },
+  "devDependencies": {
+    "@types/css-tree": "^2.3.11"
+  }
+}

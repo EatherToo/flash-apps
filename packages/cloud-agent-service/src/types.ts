@@ -1,4 +1,5 @@
 import type { RunResult } from "@flash/agent-loop";
+import type { AppManifest, LibraryLock } from "@flash/toolbox-contracts";
 
 export interface BlobRef {
   readonly hash: string;
@@ -10,9 +11,97 @@ export interface CloudProject {
   id: string;
   ownerUserId: string;
   name: string;
+  description: string;
+  icon: string;
+  currentReleaseId: string | null;
+  pinned: boolean;
+  deletedAt: number | null;
+  lastOpenedAt: number | null;
   draftRevision: string;
   writerEpoch: number;
   createdAt: number;
+  updatedAt: number;
+}
+
+export interface CloudReleaseArtifactResource {
+  path: string;
+  blobId: string;
+  mime: string;
+}
+
+export interface CloudReleaseArtifact {
+  id: string;
+  contentHash: string;
+  sourceHash: string;
+  manifest: AppManifest;
+  buildProfile: string;
+  dependencyLock: LibraryLock[];
+  runtimeProtocolVersion: 2;
+  html: string;
+  css: string;
+  javascript: string;
+  computeModules?: Record<string, string>;
+  resources: CloudReleaseArtifactResource[];
+  validationReportId: string;
+  createdAt: number;
+}
+
+export interface CloudRelease {
+  id: string;
+  projectId: string;
+  number: number;
+  revisionId: string;
+  manifestHash: string;
+  artifactHash: string;
+  contentHash: string;
+  summary: string;
+  operationId: string;
+  createdAt: number;
+  artifact: CloudReleaseArtifact;
+  files: readonly RevisionFile[];
+}
+
+export type CloudReleaseSummary = Omit<CloudRelease, "artifact" | "files">;
+
+export type AppDataScope = "preview" | "production";
+
+export type AccountDeletionStatus =
+  | "pending"
+  | "cancelling_runs"
+  | "deleting_data"
+  | "awaiting_auth"
+  | "completed"
+  | "failed";
+
+export type AccountDeletionResourceState = "pending" | "completed" | "failed";
+
+export interface AccountDeletionResources {
+  runs: AccountDeletionResourceState;
+  sandboxes: AccountDeletionResourceState;
+  journal: AccountDeletionResourceState;
+  projects: AccountDeletionResourceState;
+  blobs: AccountDeletionResourceState;
+  auth: AccountDeletionResourceState;
+}
+
+export interface AccountDeletionOperation {
+  operationId: string;
+  userId: string;
+  status: AccountDeletionStatus;
+  resources: AccountDeletionResources;
+  failure: { code: string; message: string } | null;
+  createdAt: number;
+  updatedAt: number;
+  completedAt: number | null;
+}
+
+export interface AppDataRecord {
+  value: unknown;
+  revision: number;
+}
+
+export interface AppDataListItem extends AppDataRecord {
+  key: string;
 }
 
 export interface ProjectWriterLease {

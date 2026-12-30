@@ -1,11 +1,11 @@
 import { chmod, mkdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { join, resolve } from "node:path";
-import { createPrivateAuth } from "./auth";
+import { AuthOperationError, createPrivateAuth } from "./auth";
 import type { PrivateAuthOptions } from "./auth";
 import { createBffServer } from "./bff";
 import { CloudWorkerClient } from "./worker-client";
-import { readCloudModelConfig } from "./model-config";
+import { describeModels, readCloudModelCatalog } from "./model-catalog";
 import { readOpenSandboxConfig } from "./opensandbox-runner";
 
 export interface CloudServiceOptions {
@@ -14,9 +14,15 @@ export interface CloudServiceOptions {
   authSecret: string;
   allowedEmails: readonly string[];
   emailVerificationSink?: PrivateAuthOptions["emailVerificationSink"];
+  passwordResetSink?: PrivateAuthOptions["passwordResetSink"];
   workerEntryPath?: string;
   requestTimeoutMs?: number;
   workerStartupTimeoutMs?: number;
+  faults?: {
+    accountDeletion?: {
+      beforeAuthDelete?: () => Promise<void> | void;
+    };
+  };
 }
 
 export async function createCloudService(options: CloudServiceOptions) {
@@ -31,11 +37,11 @@ export async function createCloudService(options: CloudServiceOptions) {
     publicBaseUrl: options.publicBaseUrl,
     allowedEmails: options.allowedEmails,
     ...(options.emailVerificationSink === undefined ? {} : { emailVerificationSink: options.emailVerificationSink }),
+    ...(options.passwordResetSink === undefined ? {} : { passwordResetSink: options.passwordResetSink }),
   };
-  const modelConfig = readCloudModelConfig(process.env);
+  const catalog = readCloudModelCatalog(process.env);
   const openSandboxConfig = readOpenSandboxConfig(process.env);
-  if (modelConfig && !openSandboxConfig)
-    throw new Error("OpenSandbox must be configured before enabling cloud Agent Runs");
+  const agentCatalog = catalog && openSandboxConfig ? catalog : null;
   const auth = await createPrivateAuth(authOptions);
   let worker: CloudWorkerClient | undefined;
   try {
@@ -43,7 +49,7 @@ export async function createCloudService(options: CloudServiceOptions) {
       workerEntryPath: options.workerEntryPath ??
         fileURLToPath(new URL("./worker-main.js", import.meta.url)),
       productDatabasePath: join(dataDirectory, "product.sqlite"),
-      ...(modelConfig === null ? {} : { modelConfig }),
+      ...(agentCatalog === null ? {} : { catalog: agentCatalog, catalogDescriptors: describeModels(agentCatalog) }),
       ...(openSandboxConfig === null ? {} : { openSandboxConfig }),
       ...(options.requestTimeoutMs === undefined ? {} : { requestTimeoutMs: options.requestTimeoutMs }),
       ...(options.workerStartupTimeoutMs === undefined ? {} : { startupTimeoutMs: options.workerStartupTimeoutMs }),
@@ -52,8 +58,51 @@ export async function createCloudService(options: CloudServiceOptions) {
     const server = createBffServer({
       publicBaseUrl: options.publicBaseUrl,
       authHandler: auth.handler,
-      principalResolver: auth.principalResolver,
+      principalResolver: {
+        async resolve(headers) {
+          const principal = await auth.principalResolver.resolve(headers);
+          if (!principal) return null;
+          if (await workerClient.isAccountBlocked({ userId: principal.userId })) return null;
+          return principal;
+        },
+      },
       projects: worker,
+      models: catalog === null ? [] : describeModels(catalog),
+      deleteAccount: async ({ userId, headers, password, operationId }) => {
+        if (password !== undefined) await auth.verifyPassword(headers, password);
+        const deletion = await workerClient.deleteAccountData({
+          userId,
+          ...(operationId === undefined ? {} : { operationId }),
+        });
+        if (deletion.status === "completed" || deletion.status === "failed") return deletion;
+        try {
+          await options.faults?.accountDeletion?.beforeAuthDelete?.();
+          await auth.deleteAccount(headers, password);
+        } catch (error) {
+          const code = error instanceof AuthOperationError ? error.code : "ACCOUNT_DELETE_FAILED";
+          const message = error instanceof Error ? error.message : "Account deletion failed";
+          return workerClient.failAccountDeletion({
+            userId,
+            operationId: deletion.operationId,
+            code,
+            message,
+          });
+        }
+        return workerClient.completeAccountDeletion({
+          userId,
+          operationId: deletion.operationId,
+        });
+      },
+      getAccountDeletion: async ({ headers, operationId }) => {
+        const session = await auth.sessions.getSession(headers);
+        if (!session)
+          throw new AuthOperationError("AUTH_REQUIRED", "Authentication is required");
+        return workerClient.getAccountDeletion({ userId: session.user.id, operationId });
+      },
+      resolveAccountDeletionUser: async (headers) => {
+        const session = await auth.sessions.getSession(headers);
+        return session ? { userId: session.user.id } : null;
+      },
     });
     let closed = false;
     return {

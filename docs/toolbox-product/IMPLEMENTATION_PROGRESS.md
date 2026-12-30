@@ -2,6 +2,9 @@
 
 状态：真实图文生成/发布/独立使用、长历史自动压缩持久化、取消后队列暂停与刷新不自动重发均已通过 `gpt-6.1-sol` 和已授权本地代理验收；跨浏览器与实机兼容性仍未完成，不能据 Chrome 测试声称全部环境均已验收。保留现有原型作为界面基线，不提交代码、不丢弃已有暂存或未提交改动。
 
+> 方向变更：后续按“移除本地模式 + 前端从服务端目录选模型”实施，当前进行中状态、TDD 记录与剩余缺口见文末[云化改版](#云化改版移除本地模式--前端选模型进行中)。下方历史记录描述的是云化之前的浏览器本地模式，其中浏览器用例已不再对应当前代码。
+
+
 ## 已落地
 
 - `packages/toolbox-contracts`：Manifest、路径、限额、领域及运行协议；Zod 校验与 SHA-256 内容寻址。
@@ -408,3 +411,86 @@ TDD：投影模块缺失先失败，明确运行失败与尚未加载的区分�
 数据库过期同步取消编辑器，等待输入刷写及资源清理后关闭宿主数据库。完整复验又发现活动请求取消结算重开 Worker 数据库与宿主互相等待，已改为保留 Worker 当前连接结算后由宿主关闭，更新保护四项随即通过。
 
 最终代码再次完整执行 **`pnpm check` 并通过**：216 个实现文件 / 0 架构违规，全仓构建与类型通过，71 文件 / 335 项单元通过；SDK 浏览器 6 项、Chrome UI 56 项、生产离线 2 项、更新保护 4 项，共 **68 项标准浏览器检查通过**。WebKit 八条生命周期专项另 **8 项通过（47.9 秒）**；差异格式检查通过。无付费请求、无代码提交；真实手机/低内存和既有 WebKit 离线限制未据此宣称完成。详见 [最终完整复验](improvements/IMPLEMENTATION.md#最终代码完整复验)。
+
+## 云化改版：移除本地模式 + 前端选模型（进行中）
+
+按“浏览器只负责 UI/登录/实时展示，Project/Draft/Release/AppData/Agent Loop/模型调用全部在云端，模型只能从服务端目录选择”的方向实施，接续此前已完成的 BFF/Worker/OpenSandbox 骨架。本节只记录当前已完成、本轮 TDD 证据与剩余缺口，不把设计目标当成已交付。
+
+### 已落地
+
+- 前端删除本地权威链路：本地 Provider/Key 表单与解锁弹窗、`useModelSelection`、`CredentialVault`/`app-context`、本地 Agent/Artifact/Backup Worker、Dexie 项目/草稿/发布读写、输入持久化与备份入口，以及依赖它们的验证页 `runtime-lab`。PWA 壳缓存保留，但不再宣传本机存储与离线生成。
+- 新增云端前端骨架：`infrastructure/cloud-api.ts`（同源 Cookie 请求、幂等 `clientRequestId`、错误码）与 `cloud/`（登录/注册、应用墙、创建、编辑器、云端模型菜单、Run 观测视图）。应用墙、创建页、编辑器、独立页均以云端项目为事实来源。
+- 云端模型目录：`model-catalog.ts` 从服务端配置读取条目与 API Key 环境变量，`GET /api/cloud/models` 只返回脱敏描述（无 endpoint、无 Key、无 Key 变量名）；Run 提交携带 `modelId`。
+- BFF 已提供的云端 API：`GET/POST/PATCH/DELETE /api/cloud/projects`、`GET /drafts/current`、`POST/GET /blobs`、`POST /sessions`、`POST /sessions/:id/runs`、`GET /runs/:id`、`POST /runs/:id/cancel`、`GET /runs/:id/events`（SSE + cursor）。
+- `pnpm dev:cloud`：构建并启动 BFF+Worker，Vite 以同源 `/api` 代理到本机 BFF；开发数据落在 `.cloud-data/`（已忽略）。
+
+### 本轮 TDD（先 Red 后 Green）
+
+| 行为 | Red 断言 | Green |
+| --- | --- | --- |
+| 能力不匹配 | 图片输入 + `capabilities.images=false` 的模型不再被放行，期望 `INVALID_MODEL_CAPABILITY`；失败前抛出的断言先失败 | 提交前校验，且不产生 submission/租约（用同 `clientRequestId` 重试成功断言） |
+| 运行中切换模型 | 期望 409 `MODEL_SWITCH_BUSY`，实际先得到 `PROJECT_BUSY` | 按 Session 记录活动 Run，切换被拒绝且失败请求不消耗 `clientRequestId` |
+| Worker 重启恢复 | 期望 `last_model_id` 持久化并按同 Session 继续，实际为 `null`/Session 不存在 | 提交前懒恢复 Session，持久化所选模型，其他用户提交被拒 |
+| BFF 模型错误映射 | `MODEL_SWITCH_BUSY` 未映射会变 500；Project DTO 缺 `description/currentReleaseId/...` | 400/409 映射齐全，DTO 扩展且不含 `ownerUserId` |
+| 重复提交 | 幂等重放在 Run 运行中应返回原 Run，改为前置校验后先失败 | `findSubmission` 只读幂等查询前移，重复请求仍返回原 Run |
+| Session 所有权 | 同 Worker 内已打开 Session 的直接复用会跳过 owner 校验 | 每次提交都通过 `getOwnedSession` 复核 owner 与 project |
+
+顺带修复：云端观测请求游标参数由 `after` 改为与 BFF 一致的 `cursor`，并修正 SSE 帧（`id:`/`event:`/`data:`）解析与文本增量投影；Worker 在关闭过程中因信号退出不再被当成崩溃（原实现会把正常停机报成 `Cloud service shutdown failed: Worker exited (SIGTERM)`）。
+
+### 验证
+
+```text
+pnpm test:unit                      # 86 文件 / 402 项通过、2 项 skip
+pnpm check:architecture             # 213 文件 / 0 违规
+pnpm --filter @flash/toolbox build  # tsc + vite build 通过
+pnpm --filter @flash/cloud-agent-service typecheck
+```
+
+### C1-C4 收尾（TDD 完成）
+
+- **C1 云端 API**：
+  - 抽出 `@flash/toolbox-compiler`（平台无关编译/策略/审核库），产品 Core 与云端服务共用，架构检查新增纯包约束。
+  - `CloudPublisher` 在 Node 侧用 esbuild adapter 权威编译草稿：解析审核库并计算内容 Hash，失败不落 Release；`releases` 表按项目递增编号、`operation_id` 幂等、指纹冲突 `OPERATION_ID_REUSED`，事务内校验草稿/当前 Release CAS、Writer 租约与活动 Run，`NO_CHANGES` 拒绝无变化发布。
+  - BFF 新增 `POST /projects/:id/publish`、`GET /projects/:id/releases[/:releaseId]`、Release/Draft 文件下载、`GET /sessions/current`、`POST /drafts/compile`、AppData preview/production（get/list/set/remove，CAS + 幂等 + 配额）、`DELETE /api/cloud/account`（先置待删除阻止访问，再清理产品数据并删除认证账号，失败保留可重试状态），Worker 启动时 `reconcileInterruptedRuns` 将中断 Run/Submission 置 `needs_recovery`、清理孤儿沙盒尝试与过期租约。
+- **C2/C3 前端与回归**：
+  - 编辑器复用 `GET /sessions/current`（提交时才懒建 Session，`SESSION_NOT_FOUND` 自动重建），进入即请求 `drafts/compile` 预览当前草稿，可填发布说明发布并跳转独立页；独立页按 Release 加载产物。
+  - 新增 `CloudAppFrame`：沙盒 iframe + CSP、静态资源 data URL 内联、`flash.data`（preview/production 隔离）、`flash.compute` 本地执行与能力白名单校验。
+  - 删除针对本地模式的旧 Playwright 用例/配置，改写为真实云端栈用例：注册→邮箱验证（`CLOUD_VERIFICATION_OUTBOX`）→登录→种子草稿→预览→发布→生产运行与 AppData 隔离→账号删除；根 `verification/browser.spec.ts` 改为云端冒烟。
+- **C4 清理**：删除死编辑器组件与旧测试夹具/脚本，移除前端未使用依赖（dexie/comlink/esbuild-wasm/react-hook-form 等），`verification-provider.ts` 末步改为生成后直接收尾（云端不再有 `check_app`/`preview_app` 工具）。
+
+### 验证（收尾后）
+
+```text
+pnpm test:unit                      # 87 文件 / 414 项通过、2 项 skip
+pnpm check:architecture             # 198 文件 / 0 违规
+pnpm --filter @flash/cloud-agent-service build/typecheck
+pnpm --filter @flash/toolbox build/typecheck
+pnpm --filter @flash/toolbox test:ui   # 云端 E2E 2 项通过
+pnpm test:browser                   # 云端冒烟 1 项通过
+```
+
+### 第二阶段收尾（全部计划项）
+
+- **Auth**：allowlist 为空进入公开注册模式且仍强制邮箱验证；Sign out 与 401 清理 UI 状态跳转 `/login`；注册/登录/验证/密码重置限速规则；生产邮件 HTTP adapter（`email-adapter.ts`）与开发验证链接 outbox；邮箱验证页与 allowlist 外注册失败提示。
+- **Draft / Preview / Release / Restore**：`GET /projects/:id/drafts/:revision/files` 与 `files/*` 下载；`POST /projects/:id/preview`、`GET /projects/:id/previews/:revision`；`GET /api/cloud/releases/:releaseId[/artifact][/files]`；`POST /projects/:id/restore` 把历史 Release 恢复为草稿且不移动当前 Release 指针；服务端编译/发布就绪判定与 `DRAFT_FENCED_OR_STALE` 映射。
+- **AppData**：`GET/POST /projects/:id/app-data`；`app_data` 增加 generation 维度，preview 绑定当前 Draft revision（`preview:<revision>`）、production 绑定当前 Release `dataSchemaVersion`（`schema:<version>`）；generation 不匹配分别返回 `PREVIEW_EXPIRED` / `DATA_GENERATION_CHANGED`，预览写入不污染正式数据，CAS/幂等/配额沿用事务。
+- **Run 恢复**：`POST /api/cloud/runs/:runId/reconcile` 支持用户确认 `discard`/`mark_failed`，不自动重放；前端 RunView 恢复 observation frames/cursor，刷新后恢复 Run 状态，`clientRequestId` 持久化幂等恢复同一 Run，并可停止运行中的 Run。
+- **账号删除**：`deletion_operations` 持久台账（operationId、阶段状态、资源状态、失败信息）；删除前阻止云端 API 使用，取消活动 Run/Sandbox、清理 Journal/Project/Session/不可达 Blob、最后删除认证账号；失败注入后可用同 operationId 重试，`GET /api/cloud/account/deletion/:operationId` 查询未完成资源；前端账号设置支持密码确认、失败提示与重试。
+- **前端**：模型菜单显示 provider/能力/价格、运行中禁用、无 API Key 输入；发布历史与恢复草稿入口；生产/预览 generation 传参；邮箱验证页；401/403 错误处理；运行时桥接支持 `flash.data`、`flash.compute` 与 `flash.files`（pick/read/createOutput/download，按 manifest capability 授权，实例内句柄与配额限制，下载由宿主触发）。
+- **测试**：新增/扩充 store、BFF、worker-service、auth、service-process、email adapter 单测；Playwright C2 覆盖未登录跳转、allowlist 外注册失败、allowlist 内注册→验证→登录、模型菜单仅服务端目录且无 Key 输入、401 清理跳转、编辑→预览→发布→独立运行→AppData 隔离/持久化→失败诊断→历史 Release→恢复草稿→账号删除；C3 opt-in 真实 OpenSandbox + 确定性模型夹具覆盖生成→命令观察输出→刷新恢复→发布→独立运行→取消→切换模型继续对话→另一用户全部 404。
+
+### 验证（第二阶段收尾）
+
+```text
+pnpm check                              # 全仓构建/typecheck；88 文件 / 428 项通过、2 项 skip
+                                        # 根云端冒烟 1 项通过；toolbox E2E 5 项通过、1 项 opt-in skip
+CLOUD_E2E_OPENSANDBOX=1 \
+CLOUD_OPENSANDBOX_URL=http://127.0.0.1:8080 \
+CLOUD_OPENSANDBOX_API_KEY=... \
+CLOUD_OPENSANDBOX_IMAGE=node@sha256:... \
+pnpm --filter @flash/toolbox exec playwright test tests/cloud-run.spec.ts   # 1 passed（真实 OpenSandbox 闭环）
+```
+
+### 后续可选
+
+- 生产 OpenSandbox backend 隔离强度与安全验收；生产部署需配置可信代理头以让认证限速按真实客户端 IP 分桶；`pnpm check` 默认不启动 OpenSandbox，C3 需显式 opt-in。

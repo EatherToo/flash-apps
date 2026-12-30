@@ -6,8 +6,8 @@ import type { EditorLease } from "../projects/editor-lease";
 import { createProductWorkspace } from "../projects/workspace";
 import { readSnapshot } from "../projects/snapshots";
 import { prepareDraftArtifact } from "../compilation/prepare-draft";
-import type { Compiler } from "../compilation/compile-artifact";
-import { approvedLibraries } from "../compilation/approved-libraries";
+import type { Compiler } from "@flash/toolbox-compiler";
+import { approvedLibraries } from "@flash/toolbox-compiler";
 
 export async function createProductTools(
   db: ToolboxDatabase,

@@ -7,5 +7,5 @@ export default defineConfig({
   target: "node24",
   outDir: "dist",
   clean: true,
-  noExternal: ["@flash/toolbox-contracts", "zod"],
+  noExternal: ["@flash/toolbox-compiler", "@flash/toolbox-contracts", "zod"],
 });

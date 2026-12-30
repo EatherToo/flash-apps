@@ -1,10 +1,9 @@
 import { dirname, isAbsolute, join } from "node:path";
-import { OpenAIResponsesProvider } from "@flash/agent-loop";
 import { LIMITS } from "@flash/toolbox-contracts";
 import { ProductStoreSqlite } from "./product-store-sqlite";
 import { CloudWorkerService } from "./worker-service";
 import { CloudAgentRuntime } from "./cloud-agent-runtime";
-import { readCloudModelConfig } from "./model-config";
+import { readCloudModelCatalog } from "./model-catalog";
 import {
   createOpenSandboxControlPlane,
   OpenSandboxRunner,
@@ -25,48 +24,27 @@ async function main(): Promise<void> {
   if (!databasePath || !isAbsolute(databasePath))
     throw new Error("CLOUD_PRODUCT_DB_PATH must be an absolute path");
   const store = new ProductStoreSqlite(databasePath);
-  const modelConfig = readCloudModelConfig(process.env);
+  await store.reconcileInterruptedRuns();
+  const catalog = readCloudModelCatalog(process.env);
   const openSandboxConfig = readOpenSandboxConfig(process.env);
-  if (modelConfig && !openSandboxConfig)
+  if (catalog && !openSandboxConfig)
     throw new Error("OpenSandbox must be configured before enabling cloud Agent Runs");
-  const blobs = modelConfig && openSandboxConfig
-    ? new LocalBlobStore(join(dirname(databasePath), "blobs"), { maxBlobBytes: LIMITS.fileBytes })
-    : undefined;
-  const sandboxRunner = modelConfig && openSandboxConfig
+  const blobs = new LocalBlobStore(join(dirname(databasePath), "blobs"), {
+    maxBlobBytes: LIMITS.fileBytes,
+  });
+  const sandboxRunner = catalog && openSandboxConfig
     ? new OpenSandboxRunner(store, createOpenSandboxControlPlane(openSandboxConfig), openSandboxConfig)
     : undefined;
-  const runtime = modelConfig
+  const runtime = catalog
     ? new CloudAgentRuntime({
         store,
         journalPath: join(dirname(databasePath), "sessions.sqlite"),
-        model: new OpenAIResponsesProvider({
-          apiKey: () => modelConfig.apiKey,
-          ...(modelConfig.baseUrl === undefined ? {} : { baseUrl: modelConfig.baseUrl }),
-          supportsImages: false,
-        }),
-        modelId: modelConfig.modelId,
-        limits: {
-          maxModelCalls: modelConfig.maxSteps,
-          maxTotalTokens: modelConfig.maxTotalTokens,
-          maxCostUsd: modelConfig.maxCostUsd,
-          maxRunDurationMs: 600_000,
-          modelRequestTimeoutMs: 300_000,
-          toolTimeoutMs: 30_000,
-          maxOutputTokens: 4096,
-        },
-        estimateCost: (usage) => {
-          if (usage.inputTokens === undefined || usage.outputTokens === undefined)
-            return undefined;
-          return (
-            usage.inputTokens * modelConfig.inputUsdPerMillion +
-            usage.outputTokens * modelConfig.outputUsdPerMillion
-          ) / 1_000_000;
-        },
+        catalog,
         ...(blobs === undefined ? {} : { blobs }),
         ...(sandboxRunner === undefined ? {} : { sandboxRunner }),
       })
     : undefined;
-  const service = new CloudWorkerService(store, runtime);
+  const service = new CloudWorkerService(store, runtime, blobs);
   let stopping = false;
   let stopStarted = false;
   let activeRequests = 0;
@@ -159,7 +137,9 @@ async function main(): Promise<void> {
   await send({ version: 1, type: "ready" });
 }
 
-void main().catch(() => {
-  process.stderr.write("Cloud Agent Worker failed to initialize\n");
+void main().catch((error) => {
+  process.stderr.write(
+    `Cloud Agent Worker failed to initialize: ${error instanceof Error ? error.message : "unknown error"}\n`,
+  );
   process.exitCode = 1;
 });

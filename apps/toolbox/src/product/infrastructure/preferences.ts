@@ -40,13 +40,13 @@ export const preferences = {
     read: (): { providerId: string; modelId: string } | null => {
       try {
         const value = JSON.parse(localStorage.getItem("flash:model-selection") ?? "null");
-        if (value?.version === 1 && typeof value.providerId === "string" && typeof value.modelId === "string")
-          return { providerId: value.providerId, modelId: value.modelId };
+        if (value?.version === 2 && typeof value.modelId === "string")
+          return { providerId: "cloud", modelId: value.modelId };
       } catch {}
       return null;
     },
     write: (value: { providerId: string; modelId: string } | null) => {
-      try { localStorage.setItem("flash:model-selection", JSON.stringify(value ? { version: 1, ...value } : null)); } catch {}
+      try { localStorage.setItem("flash:model-selection", JSON.stringify(value ? { version: 2, modelId: value.modelId } : null)); } catch {}
     },
   },
 };

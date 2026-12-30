@@ -16,6 +16,7 @@ import type {
 } from "./opensandbox-runner";
 import { ProductStoreSqlite } from "./product-store-sqlite";
 import { CloudAgentRuntime } from "./cloud-agent-runtime";
+import { createModelCatalog } from "./model-catalog";
 
 describe("CloudAgentRuntime", () => {
   let directory: string;
@@ -37,9 +38,10 @@ describe("CloudAgentRuntime", () => {
     runtime = new CloudAgentRuntime({
       store,
       journalPath: join(directory, "sessions.sqlite"),
-      model: createScriptedModel([textResponse("done", { inputTokens: 40, outputTokens: 20 })]),
-      modelId: "scripted",
-      limits: { maxModelCalls: 4, maxTotalTokens: 50 },
+      catalog: testCatalog(
+        createScriptedModel([textResponse("done", { inputTokens: 40, outputTokens: 20 })]),
+        { maxModelCalls: 4, maxTotalTokens: 50 },
+      ),
     });
     const project = await store.createProject({ ownerUserId: "user-a", name: "Alpha" });
     const sessionId = await runtime.createSession({ userId: "user-a", projectId: project.id });
@@ -50,6 +52,7 @@ describe("CloudAgentRuntime", () => {
       sessionId,
       clientRequestId: "request-1",
       text: "Say hello",
+      modelId: "scripted",
     });
     const result = await accepted.completion;
 
@@ -65,9 +68,7 @@ describe("CloudAgentRuntime", () => {
     runtime = new CloudAgentRuntime({
       store,
       journalPath: join(directory, "sessions.sqlite"),
-      model: createScriptedModel([textResponse("done")]),
-      modelId: "scripted",
-      limits: { maxModelCalls: 2, maxTotalTokens: 1000 },
+      catalog: testCatalog(createScriptedModel([textResponse("done")]), { maxModelCalls: 2, maxTotalTokens: 1000 }),
     });
     const project = await store.createProject({ ownerUserId: "user-a", name: "Alpha" });
     const sessionId = await runtime.createSession({ userId: "user-a", projectId: project.id });
@@ -77,6 +78,7 @@ describe("CloudAgentRuntime", () => {
       sessionId,
       clientRequestId: "request-1",
       text: "Say hello",
+      modelId: "scripted",
     };
 
     const first = await runtime.submit(command);
@@ -115,9 +117,7 @@ describe("CloudAgentRuntime", () => {
       blobs,
       sandboxRunner,
       journalPath: join(directory, "sessions.sqlite"),
-      model,
-      modelId: "scripted",
-      limits: { maxModelCalls: 4, maxTotalTokens: 50_000 },
+      catalog: testCatalog(model, { maxModelCalls: 4, maxTotalTokens: 50_000 }),
     });
     const sessionId = await runtime.createSession({ userId: "user-a", projectId: project.id });
     const accepted = await runtime.submit({
@@ -126,6 +126,7 @@ describe("CloudAgentRuntime", () => {
       sessionId,
       clientRequestId: "request-sandbox",
       text: "Run the tests",
+      modelId: "scripted",
     });
 
     const result = await accepted.completion;
@@ -153,6 +154,170 @@ describe("CloudAgentRuntime", () => {
       userId: "user-a",
       submissionId: accepted.submissionId,
     })).resolves.toMatchObject([{ state: "applied", changes: [{ path: "index.html" }] }]);
+  });
+
+  it("rejects image input for a text-only model without leaving a submission or writer lease behind", async () => {
+    runtime = new CloudAgentRuntime({
+      store,
+      journalPath: join(directory, "sessions.sqlite"),
+      catalog: createModelCatalog({
+        defaultModelId: "text-only",
+        maxCostUsd: 10,
+        maxSteps: 2,
+        maxTotalTokens: 1000,
+        models: [{
+          id: "text-only",
+          displayName: "Text only",
+          provider: "openai-responses",
+          modelId: "text-only",
+          endpoint: "https://api.example.com/v1",
+          apiKey: "test-only-key",
+          adapter: createScriptedModel([textResponse("done")]),
+          capabilities: { tools: true, images: false },
+          pricing: { inputUsdPerMillion: 0.5, outputUsdPerMillion: 1 },
+        }],
+      }),
+    });
+    const project = await store.createProject({ ownerUserId: "user-a", name: "Alpha" });
+    const sessionId = await runtime.createSession({ userId: "user-a", projectId: project.id });
+    const command = {
+      userId: "user-a",
+      projectId: project.id,
+      sessionId,
+      clientRequestId: "image-request",
+      text: "Use this screenshot",
+      modelId: "text-only",
+    };
+
+    await expect(runtime.submit({
+      ...command,
+      images: [{ blob: "a".repeat(64), contentType: "image/png" }],
+    })).rejects.toMatchObject({ code: "INVALID_MODEL_CAPABILITY" });
+
+    const accepted = await runtime.submit(command);
+    expect(accepted.duplicate).toBe(false);
+    await accepted.completion;
+  });
+
+  it("refuses a model switch while a Run is active and does not consume the retried request ID", async () => {
+    const slow = createGatedModel();
+    const fast = createScriptedModel([textResponse("fast answer")]);
+    runtime = new CloudAgentRuntime({
+      store,
+      journalPath: join(directory, "sessions.sqlite"),
+      catalog: createModelCatalog({
+        defaultModelId: "slow",
+        maxCostUsd: 10,
+        maxSteps: 2,
+        maxTotalTokens: 1000,
+        models: [
+          catalogEntry("slow", slow.adapter),
+          catalogEntry("fast", fast),
+        ],
+      }),
+    });
+    const project = await store.createProject({ ownerUserId: "user-a", name: "Alpha" });
+    const sessionId = await runtime.createSession({ userId: "user-a", projectId: project.id });
+    const first = await runtime.submit({
+      userId: "user-a",
+      projectId: project.id,
+      sessionId,
+      clientRequestId: "first-request",
+      text: "Start a slow Run",
+      modelId: "slow",
+    });
+    await slow.started;
+
+    await expect(runtime.submit({
+      userId: "user-a",
+      projectId: project.id,
+      sessionId,
+      clientRequestId: "switch-request",
+      text: "Switch while running",
+      modelId: "fast",
+    })).rejects.toMatchObject({ code: "MODEL_SWITCH_BUSY" });
+    await expect(runtime.submit({
+      userId: "user-a",
+      projectId: project.id,
+      sessionId,
+      clientRequestId: "same-model-request",
+      text: "Queue on the same model",
+      modelId: "slow",
+    })).rejects.toMatchObject({ code: "SESSION_BUSY" });
+
+    slow.release();
+    await first.completion;
+
+    const switched = await runtime.submit({
+      userId: "user-a",
+      projectId: project.id,
+      sessionId,
+      clientRequestId: "switch-request",
+      text: "Switch while running",
+      modelId: "fast",
+    });
+    expect(switched.duplicate).toBe(false);
+    await expect(switched.completion).resolves.toMatchObject({ status: "completed" });
+    await expect(store.getOwnedSessionModel("user-a", sessionId)).resolves.toBe("fast");
+    expect(fast.requests).toHaveLength(1);
+  });
+
+  it("restores a persisted Session with the newly selected model after a worker restart", async () => {
+    const alpha = createScriptedModel([textResponse("alpha answer")]);
+    const beta = createScriptedModel([textResponse("beta answer")]);
+    const catalog = () => createModelCatalog({
+      defaultModelId: "alpha",
+      maxCostUsd: 10,
+      maxSteps: 2,
+      maxTotalTokens: 1000,
+      models: [
+        catalogEntry("alpha", alpha),
+        catalogEntry("beta", beta),
+      ],
+    });
+    runtime = new CloudAgentRuntime({
+      store,
+      journalPath: join(directory, "sessions.sqlite"),
+      catalog: catalog(),
+    });
+    const project = await store.createProject({ ownerUserId: "user-a", name: "Alpha" });
+    const sessionId = await runtime.createSession({ userId: "user-a", projectId: project.id });
+    const first = await runtime.submit({
+      userId: "user-a",
+      projectId: project.id,
+      sessionId,
+      clientRequestId: "request-1",
+      text: "Answer with alpha",
+      modelId: "alpha",
+    });
+    await first.completion;
+    await expect(store.getOwnedSessionModel("user-a", sessionId)).resolves.toBe("alpha");
+    await runtime.close();
+
+    runtime = new CloudAgentRuntime({
+      store,
+      journalPath: join(directory, "sessions.sqlite"),
+      catalog: catalog(),
+    });
+    const restored = await runtime.submit({
+      userId: "user-a",
+      projectId: project.id,
+      sessionId,
+      clientRequestId: "request-2",
+      text: "Continue with beta",
+      modelId: "beta",
+    });
+    await expect(restored.completion).resolves.toMatchObject({ status: "completed" });
+    expect(beta.requests).toHaveLength(1);
+    await expect(store.getOwnedSessionModel("user-a", sessionId)).resolves.toBe("beta");
+    await expect(runtime.submit({
+      userId: "user-b",
+      projectId: project.id,
+      sessionId,
+      clientRequestId: "request-3",
+      text: "Hijack the Session",
+      modelId: "beta",
+    })).rejects.toMatchObject({ code: "PROJECT_NOT_FOUND" });
   });
 
   it.skipIf(process.env.CLOUD_OPENSANDBOX_E2E !== "1")(
@@ -185,9 +350,7 @@ describe("CloudAgentRuntime", () => {
         blobs,
         sandboxRunner,
         journalPath: join(directory, "sessions.sqlite"),
-        model,
-        modelId: "scripted",
-        limits: { maxModelCalls: 4, maxTotalTokens: 50_000 },
+        catalog: testCatalog(model, { maxModelCalls: 4, maxTotalTokens: 50_000 }),
       });
       const sessionId = await runtime.createSession({ userId: "user-a", projectId: project.id });
       const accepted = await runtime.submit({
@@ -196,6 +359,7 @@ describe("CloudAgentRuntime", () => {
         sessionId,
         clientRequestId: "request-live-sandbox",
         text: "Write a minimal npm test and run it",
+        modelId: "scripted",
       });
 
       const result = await accepted.completion;
@@ -220,6 +384,51 @@ describe("CloudAgentRuntime", () => {
     120_000,
   );
 });
+
+function testCatalog(model: import("@flash/agent-loop").ModelAdapter, limits: { maxModelCalls: number; maxTotalTokens: number }) {
+  return createModelCatalog({
+    defaultModelId: "scripted",
+    maxCostUsd: 10,
+    maxSteps: limits.maxModelCalls,
+    maxTotalTokens: limits.maxTotalTokens,
+    models: [catalogEntry("scripted", model, { tools: true, images: false })],
+  });
+}
+
+function catalogEntry(
+  id: string,
+  model: import("@flash/agent-loop").ModelAdapter,
+  capabilities: { tools: boolean; images: boolean } = { tools: true, images: false },
+) {
+  return {
+    id,
+    displayName: id,
+    provider: "openai-responses" as const,
+    modelId: id,
+    endpoint: "https://api.example.com/v1",
+    apiKey: "test-only-key",
+    adapter: model,
+    capabilities,
+    pricing: { inputUsdPerMillion: 0.5, outputUsdPerMillion: 1 },
+  };
+}
+
+function createGatedModel() {
+  let release!: () => void;
+  let started!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const startedPromise = new Promise<void>((resolve) => { started = resolve; });
+  const adapter: import("@flash/agent-loop").ModelAdapter = {
+    id: "gated",
+    async *stream(_request, signal) {
+      started();
+      await gate;
+      signal.throwIfAborted();
+      for (const event of textResponse("slow answer")) yield event;
+    },
+  };
+  return { adapter, release, started: startedPromise };
+}
 
 const openSandboxConfig: OpenSandboxConfig = {
   baseUrl: "https://sandbox.example/",

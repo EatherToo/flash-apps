@@ -38,9 +38,15 @@ describe("AllowlistPrincipalResolver", () => {
       await expect(candidate.resolve(new Headers())).resolves.toBeNull();
   });
 
-  it("fails closed when no allowlist is configured", () => {
-    expect(() => resolver(session, [])).toThrowError(
-      expect.objectContaining({ code: "ALLOWLIST_REQUIRED" }),
-    );
+  it("allows any verified user when no allowlist is configured (public mode)", async () => {
+    const outsider: AuthSession = {
+      user: { id: "public-user", email: "anyone@example.com", emailVerified: true },
+    };
+    await expect(resolver(outsider, []).resolve(new Headers()))
+      .resolves.toEqual({ userId: "public-user", emailVerified: true });
+    const unverified: AuthSession = {
+      user: { ...outsider.user, emailVerified: false },
+    };
+    await expect(resolver(unverified, []).resolve(new Headers())).resolves.toBeNull();
   });
 });

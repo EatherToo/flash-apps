@@ -15,8 +15,7 @@ import type {
   FileChangePreview,
   ToolActivityStatus,
 } from "@flash/toolbox-core";
-import { loadFileChangePreview, runFailureText } from "@flash/toolbox-core";
-import { database } from "../infrastructure/app-context";
+import { runFailureText } from "@flash/toolbox-core";
 import { errorText } from "../infrastructure/browser-utils";
 const statuses: Record<ToolActivityStatus, string> = {
   pending: "等待执行",
@@ -121,9 +120,7 @@ export function ExecutionCard({
     if (!projectId || !entry.invocationId || loading) return;
     setLoading(true);
     try {
-      setChanges(
-        await loadFileChangePreview(database, projectId, entry.invocationId),
-      );
+      throw new Error("云端模式下文件差异由服务端观察流提供。");
     } catch (error) {
       setError(errorText(error));
     } finally {

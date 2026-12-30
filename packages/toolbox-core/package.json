@@ -13,19 +13,11 @@
   },
   "dependencies": {
     "@flash/agent-loop": "workspace:*",
+    "@flash/toolbox-compiler": "workspace:*",
     "@flash/toolbox-contracts": "workspace:*",
     "@zip.js/zip.js": "2.25.1",
-    "acorn": "^8.15.0",
-    "css-tree": "3.2.1",
     "dexie": "4.4.7",
     "diff": "8.0.2",
-    "esbuild-wasm": "0.28.2",
-    "file-type": "22.3.0",
-    "papaparse": "5.7.1",
-    "parse5": "8.1.1"
-  },
-  "devDependencies": {
-    "@types/css-tree": "^2.3.11",
-    "@types/papaparse": "^5.3.16"
+    "file-type": "22.3.0"
   }
 }

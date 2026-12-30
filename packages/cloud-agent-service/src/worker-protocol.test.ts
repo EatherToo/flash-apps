@@ -36,6 +36,7 @@ describe("worker IPC protocol", () => {
         sessionId: "session-a",
         clientRequestId: "request-1",
         text: "Build a page",
+        modelId: "scripted",
       },
     })).toMatchObject({ method: "run.submit" });
     expect(parseWorkerRequest({
@@ -56,6 +57,7 @@ describe("worker IPC protocol", () => {
         sessionId: "session-a",
         clientRequestId: "request-1",
         text: "x".repeat(60 * 1024),
+        modelId: "scripted",
       },
     })).toThrow(WorkerProtocolError);
   });

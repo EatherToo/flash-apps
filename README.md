@@ -30,6 +30,17 @@ PLAYWRIGHT_CHANNEL=chromium pnpm test:browser
 
 真实服务测试为显式 opt-in，不在默认检查中发起付费请求。设置 `FLASH_LIVE_API_KEY`、`FLASH_LIVE_MODEL` 后可运行 `node verification/live-smoke.mjs text,tool,vision,context`；本次 `gpt-6.1-sol` 结果见[真实验证报告](docs/validation/live-2026-12-08.md)。
 
+## 云端模式
+
+浏览器只通过同源云端 API 使用产品，Agent Loop/模型调用/草稿与发布在云端 BFF + Worker 中运行，模型从服务端目录选择且 Key/endpoint 不下发浏览器。开发与测试说明见 [18：云端 Agent 运行方案](docs/toolbox-product/18-cloud-agent-runtime-opensandbox.md) 与 [19：云端用户系统](docs/toolbox-product/19-cloud-user-system.md)。
+
+```sh
+pnpm dev:cloud                          # 构建并启动 BFF(3200)+Worker 与 Vite(5173，同源 /api 代理)
+pnpm --filter @flash/toolbox test:ui    # 默认云端 Playwright E2E（不依赖 OpenSandbox）
+```
+
+真实 OpenSandbox 闭环测试为显式 opt-in：启动本机 OpenSandbox Server 后设置 `CLOUD_E2E_OPENSANDBOX=1`、`CLOUD_OPENSANDBOX_URL`、`CLOUD_OPENSANDBOX_API_KEY`、`CLOUD_OPENSANDBOX_IMAGE`（digest 固定），再运行 `pnpm --filter @flash/toolbox exec playwright test tests/cloud-run.spec.ts`。测试会启动本地确定性模型夹具与验证 outbox；`pnpm check` 默认跳过该用例。
+
 ## 示例
 
 示例使用确定性的测试模型，无需 API Key；Node 示例会启动真实的本地 stdio MCP server。

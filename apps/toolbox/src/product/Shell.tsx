@@ -1,48 +1,28 @@
-import { lazy, Suspense, useState, useEffect } from "react";
-import { Link, Outlet, useLocation, useMatch } from "react-router";
-import { useLiveQuery } from "dexie-react-hooks";
+import { useState } from "react";
+import { Link, Outlet, useLocation } from "react-router";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
-  ChevronRight,
   Grid2X2,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
-  Settings2,
-  X,
   Zap,
 } from "lucide-react";
-import { database } from "./infrastructure/app-context";
 import { useProductUI } from "./ui-state";
-import { runDeletionJobs, garbageCollectBlobs } from "@flash/toolbox-core";
 import { OfflineStatus } from "./OfflineStatus";
-import { BackupReminder } from "./BackupReminder";
 import { InstallOffer } from "./platform/InstallOffer";
-const Settings = lazy(() =>
-  import("./settings/Settings").then((module) => ({ default: module.Settings })),
-);
+import { CloudAccountButton } from "./cloud/CloudUI";
+import { useCloudSession } from "./cloud/CloudSessionContext";
 export interface ShellContext {
   toolbarMount: HTMLDivElement | null;
 }
 export function Shell() {
   const ui = useProductUI(),
     location = useLocation(),
-    edit = useMatch("/projects/:projectId/edit"),
     [mobile, setMobile] = useState(false),
     [toolbarMount, setToolbarMount] = useState<HTMLDivElement | null>(null);
-  const project = useLiveQuery(
-    () => (edit ? database.projects.get(edit.params.projectId!) : undefined),
-    [edit?.params.projectId],
-  );
-  const count =
-    useLiveQuery(() =>
-      database.projects.filter((project) => !project.deletedAt).count(),
-    ) ?? 0;
-  useEffect(() => {
-    void runDeletionJobs(database).catch(() => {});
-    void garbageCollectBlobs(database).catch(() => {});
-  }, []);
+  const { user } = useCloudSession();
   const navigation = (
     <>
       <Link
@@ -65,7 +45,6 @@ export function Shell() {
         >
           <Grid2X2 size={18} />
           <span className="nav-label">我的应用</span>
-          <span className="nav-count">{count}</span>
         </Link>
         <Link
           to="/new"
@@ -77,21 +56,9 @@ export function Shell() {
           <span className="nav-label">新建应用</span>
         </Link>
       </nav>
-      <button
-        className="sidebar-bottom profile-settings"
-        aria-label="模型与本地数据"
-        onClick={() => {
-          setMobile(false);
-          ui.setSettingsOpen(true);
-        }}
-      >
-        <span className="profile">
-          <Settings2 size={15} />
-        </span>
-        <span className="profile-name">
-          个人空间<small>模型与本地数据</small>
-        </span>
-      </button>
+      <div className="sidebar-bottom profile-settings">
+        <CloudAccountButton />
+      </div>
     </>
   );
   return (
@@ -127,20 +94,8 @@ export function Shell() {
           ) : (
             <Link to="/">我的应用</Link>
           )}
-          {project ? (
-            <>
-              <ChevronRight size={14} />
-              <span>{project.name}</span>
-            </>
-          ) : location.pathname === "/new" ? (
-            <>
-              <ChevronRight size={14} />
-              <span>新建应用</span>
-            </>
-          ) : null}
-          <div className="editor-actions" ref={setToolbarMount}>
-            {location.pathname === "/" && <BackupReminder />}
-          </div>
+          {location.pathname === "/new" ? <span>新建应用</span> : null}
+          <div className="editor-actions" ref={setToolbarMount} />
         </header>
         <InstallOffer placement="banner" />
         <OfflineStatus />
@@ -157,18 +112,11 @@ export function Shell() {
             <Dialog.Close
               className="icon-button close-navigation"
               aria-label="关闭导航"
-            >
-              <X size={18} />
-            </Dialog.Close>
+            />
             {navigation}
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
-      {ui.settingsOpen && (
-        <Suspense fallback={null}>
-          <Settings />
-        </Suspense>
-      )}
       {ui.toast && (
         <div className="toast" role="status">
           {ui.toast}
@@ -176,9 +124,7 @@ export function Shell() {
             className="icon-button"
             aria-label="关闭提示"
             onClick={() => ui.notify(null)}
-          >
-            <X size={15} />
-          </button>
+          />
         </div>
       )}
     </div>

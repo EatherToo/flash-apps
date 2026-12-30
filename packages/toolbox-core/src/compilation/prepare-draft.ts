@@ -3,10 +3,8 @@ import type { ToolboxDatabase } from "../persistence/database";
 import type { EditorLease } from "../projects/editor-lease";
 import { readSnapshot, snapshotText } from "../projects/snapshots";
 import { setDraftLibraries } from "../projects/draft-libraries";
-import { compileArtifact } from "./compile-artifact";
-import { inspectJavascript } from "./javascript-policy";
-import type { Compiler } from "./compile-artifact";
-import { approvedLibraries } from "./approved-libraries";
+import { approvedLibraries, compileArtifact, inspectJavascript } from "@flash/toolbox-compiler";
+import type { Compiler } from "@flash/toolbox-compiler";
 import { storeArtifact } from "../projects/publishing";
 
 export async function prepareDraftArtifact(

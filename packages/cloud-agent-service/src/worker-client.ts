@@ -1,8 +1,14 @@
 import { fork } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import type { CloudProject, CloudRun } from "./types";
+import type {
+  AccountDeletionOperation,
+  CloudProject,
+  CloudRelease,
+  CloudReleaseSummary,
+  CloudRun,
+} from "./types";
 import type { RunObservationPage } from "./cloud-agent-runtime";
-import type { CloudModelConfig } from "./model-config";
+import type { CloudModelDescriptor } from "./model-catalog";
 import type { OpenSandboxConfig } from "./opensandbox-runner";
 import {
   MAX_WORKER_IN_FLIGHT,
@@ -28,7 +34,8 @@ export interface WorkerProcessPort {
 export interface SpawnCloudWorkerOptions {
   workerEntryPath: string;
   productDatabasePath: string;
-  modelConfig?: CloudModelConfig;
+  catalog?: import("./model-catalog").CloudModelCatalog;
+  catalogDescriptors?: readonly CloudModelDescriptor[];
   openSandboxConfig?: OpenSandboxConfig;
   requestTimeoutMs?: number;
   startupTimeoutMs?: number;
@@ -65,6 +72,7 @@ export class CloudWorkerClient {
   private readySettled = false;
   private readySucceeded = false;
   private exited = false;
+  private shutdownInitiated = false;
   private closing = false;
 
   constructor(
@@ -100,21 +108,30 @@ export class CloudWorkerClient {
       env: {
         NODE_ENV: process.env.NODE_ENV ?? "production",
         CLOUD_PRODUCT_DB_PATH: options.productDatabasePath,
-        ...(options.modelConfig ? {
-          CLOUD_MODEL_API_KEY: options.modelConfig.apiKey,
-          CLOUD_MODEL_ID: options.modelConfig.modelId,
-          ...(options.modelConfig.baseUrl === undefined ? {} : { CLOUD_MODEL_BASE_URL: options.modelConfig.baseUrl }),
-          CLOUD_MODEL_INPUT_USD_PER_1M: String(options.modelConfig.inputUsdPerMillion),
-          CLOUD_MODEL_OUTPUT_USD_PER_1M: String(options.modelConfig.outputUsdPerMillion),
-          CLOUD_RUN_MAX_COST_USD: String(options.modelConfig.maxCostUsd),
-          CLOUD_RUN_MAX_STEPS: String(options.modelConfig.maxSteps),
-          CLOUD_RUN_MAX_TOKENS: String(options.modelConfig.maxTotalTokens),
-        } : {}),
         ...(options.openSandboxConfig ? {
           CLOUD_OPENSANDBOX_URL: options.openSandboxConfig.baseUrl,
           CLOUD_OPENSANDBOX_API_KEY: options.openSandboxConfig.apiKey,
           CLOUD_OPENSANDBOX_IMAGE: options.openSandboxConfig.image,
         } : {}),
+        ...(options.catalog ? (() => {
+          const rawCatalog = process.env.CLOUD_MODEL_CATALOG ?? "";
+          const keyNames: string[] = [];
+          try {
+            const parsed = JSON.parse(rawCatalog) as { models?: Array<{ apiKeyEnv?: unknown }> };
+            for (const model of parsed.models ?? []) {
+              if (typeof model.apiKeyEnv === "string") keyNames.push(model.apiKeyEnv);
+            }
+          } catch {}
+          return {
+            ...(rawCatalog ? { CLOUD_MODEL_CATALOG: rawCatalog } : {}),
+            ...Object.fromEntries(
+              keyNames.flatMap((name) => {
+                const value = process.env[name];
+                return value === undefined ? [] : [[name, value]];
+              }),
+            ),
+          };
+        })() : {}),
       },
       stdio: ["ignore", "inherit", "inherit", "ipc"],
     });
@@ -126,6 +143,135 @@ export class CloudWorkerClient {
       await client.close().catch(() => {});
       throw error;
     }
+  }
+
+  async listProjects(input: { userId: string }): Promise<readonly CloudProject[]> {
+    const response = await this.request({
+      version: 1,
+      type: "request",
+      id: newWorkerRequestId(),
+      method: "project.list",
+      payload: input,
+    });
+    if (!response.ok)
+      throw new CloudWorkerError(response.error.code, response.error.message);
+    if (!Array.isArray(response.payload.projects))
+      throw new WorkerProtocolError("WORKER_PROTOCOL_INVALID", "Worker returned an invalid project list");
+    return response.payload.projects.map(project => projectFromEntries(project));
+  }
+
+  async updateProject(input: {
+    userId: string;
+    projectId: string;
+    name?: string;
+    description?: string;
+    icon?: string;
+    pinned?: boolean;
+    deleted?: boolean;
+    lastOpenedAt?: number;
+  }): Promise<CloudProject> {
+    const response = await this.request({
+      version: 1,
+      type: "request",
+      id: newWorkerRequestId(),
+      method: "project.update",
+      payload: input,
+    });
+    if (!response.ok)
+      throw new CloudWorkerError(response.error.code, response.error.message);
+    return projectFromEntries(response.payload.project);
+  }
+
+  async deleteProject(input: { userId: string; projectId: string }): Promise<void> {
+    const response = await this.request({
+      version: 1,
+      type: "request",
+      id: newWorkerRequestId(),
+      method: "project.delete",
+      payload: input,
+    });
+    if (!response.ok)
+      throw new CloudWorkerError(response.error.code, response.error.message);
+  }
+
+  async currentDraft(input: { userId: string; projectId: string; revisionId?: string }): Promise<{
+    project: CloudProject;
+    revisionId: string;
+    files: readonly import("./types").RevisionFile[];
+  }> {
+    const response = await this.request({
+      version: 1,
+      type: "request",
+      id: newWorkerRequestId(),
+      method: "draft.current",
+      payload: input,
+    });
+    if (!response.ok)
+      throw new CloudWorkerError(response.error.code, response.error.message);
+    return {
+      project: projectFromEntries(response.payload.project),
+      revisionId: String(response.payload.revisionId),
+      files: revisionFilesFromEntries(response.payload.files),
+    };
+  }
+
+  async draftFiles(input: { userId: string; projectId: string; revisionId?: string }): Promise<{
+    revisionId: string;
+    files: readonly import("./types").RevisionFile[];
+  }> {
+    const response = await this.request({
+      version: 1,
+      type: "request",
+      id: newWorkerRequestId(),
+      method: "draft.files",
+      payload: input,
+    });
+    if (!response.ok)
+      throw new CloudWorkerError(response.error.code, response.error.message);
+    return {
+      revisionId: String(response.payload.revisionId),
+      files: revisionFilesFromEntries(response.payload.files),
+    };
+  }
+
+  async putBlob(input: { userId: string; projectId: string; bytes: Uint8Array; contentType: string }): Promise<import("./types").BlobRef> {
+    const response = await this.request({
+      version: 1,
+      type: "request",
+      id: newWorkerRequestId(),
+      method: "blob.put",
+      payload: {
+        userId: input.userId,
+        projectId: input.projectId,
+        contentType: input.contentType,
+        base64: Buffer.from(input.bytes).toString("base64"),
+      },
+    });
+    if (!response.ok)
+      throw new CloudWorkerError(response.error.code, response.error.message);
+    return response.payload.blob as import("./types").BlobRef;
+  }
+
+  async getBlob(input: {
+    userId: string;
+    projectId: string;
+    hash: string;
+    bytes: number;
+    contentType: string;
+  }): Promise<{ bytes: Uint8Array; contentType: string }> {
+    const response = await this.request({
+      version: 1,
+      type: "request",
+      id: newWorkerRequestId(),
+      method: "blob.get",
+      payload: input,
+    });
+    if (!response.ok)
+      throw new CloudWorkerError(response.error.code, response.error.message);
+    return {
+      bytes: new Uint8Array(Buffer.from(String(response.payload.base64), "base64")),
+      contentType: String(response.payload.contentType),
+    };
   }
 
   async createProject(input: { ownerUserId: string; name: string }): Promise<CloudProject> {
@@ -176,6 +322,8 @@ export class CloudWorkerClient {
     sessionId: string;
     clientRequestId: string;
     text: string;
+    modelId: string;
+    images?: readonly { readonly blob: string; readonly contentType: string }[];
   }): Promise<{ runId: string; submissionId: string; duplicate: boolean }> {
     const response = await this.request({
       version: 1,
@@ -200,6 +348,23 @@ export class CloudWorkerClient {
       type: "request",
       id: newWorkerRequestId(),
       method: "run.get",
+      payload: input,
+    });
+    if (!response.ok)
+      throw new CloudWorkerError(response.error.code, response.error.message);
+    return runFromResponse(response);
+  }
+
+  async reconcileRun(input: {
+    userId: string;
+    runId: string;
+    action: "discard" | "mark_failed";
+  }): Promise<CloudRun> {
+    const response = await this.request({
+      version: 1,
+      type: "request",
+      id: newWorkerRequestId(),
+      method: "run.reconcile",
       payload: input,
     });
     if (!response.ok)
@@ -236,12 +401,381 @@ export class CloudWorkerClient {
     return observationPageFromResponse(response);
   }
 
+  async publishRelease(input: {
+    userId: string;
+    projectId: string;
+    operationId: string;
+    expectedDraftRevision: string;
+    expectedReleaseId: string | null;
+    summary: string;
+  }): Promise<{ release: CloudReleaseSummary; duplicate: boolean }> {
+    const response = await this.request({
+      version: 1,
+      type: "request",
+      id: newWorkerRequestId(),
+      method: "release.publish",
+      payload: input,
+    });
+    if (!response.ok)
+      throw new CloudWorkerError(response.error.code, response.error.message);
+    if (typeof response.payload.duplicate !== "boolean")
+      throw new WorkerProtocolError("WORKER_PROTOCOL_INVALID", "Worker returned an invalid publish receipt");
+    return {
+      release: releaseSummaryFromEntries(response.payload.release),
+      duplicate: response.payload.duplicate,
+    };
+  }
+
+  async listReleases(input: {
+    userId: string;
+    projectId: string;
+  }): Promise<readonly CloudReleaseSummary[]> {
+    const response = await this.request({
+      version: 1,
+      type: "request",
+      id: newWorkerRequestId(),
+      method: "release.list",
+      payload: input,
+    });
+    if (!response.ok)
+      throw new CloudWorkerError(response.error.code, response.error.message);
+    if (!Array.isArray(response.payload.releases))
+      throw new WorkerProtocolError("WORKER_PROTOCOL_INVALID", "Worker returned an invalid release list");
+    return response.payload.releases.map(releaseSummaryFromEntries);
+  }
+
+  async getRelease(input: {
+    userId: string;
+    releaseId: string;
+  }): Promise<CloudRelease> {
+    const response = await this.request({
+      version: 1,
+      type: "request",
+      id: newWorkerRequestId(),
+      method: "release.get",
+      payload: input,
+    });
+    if (!response.ok)
+      throw new CloudWorkerError(response.error.code, response.error.message);
+    const summary = releaseSummaryFromEntries(response.payload.release);
+    const release = response.payload.release as Record<string, unknown>;
+    return {
+      ...summary,
+      files: revisionFilesFromEntries(release.files),
+      artifact: response.payload.artifact as CloudRelease["artifact"],
+    };
+  }
+
+  async draftFile(input: {
+    userId: string;
+    projectId: string;
+    revisionId?: string;
+    path: string;
+  }): Promise<{ path: string; bytes: Uint8Array; contentType: string }> {
+    return this.fileResponse(await this.request({
+      version: 1,
+      type: "request",
+      id: newWorkerRequestId(),
+      method: "draft.file",
+      payload: input,
+    }));
+  }
+
+  async releaseFile(input: {
+    userId: string;
+    releaseId: string;
+    path: string;
+  }): Promise<{ path: string; bytes: Uint8Array; contentType: string }> {
+    return this.fileResponse(await this.request({
+      version: 1,
+      type: "request",
+      id: newWorkerRequestId(),
+      method: "release.file",
+      payload: input,
+    }));
+  }
+
+  private fileResponse(response: Extract<WorkerReply, { type: "response" }>): {
+    path: string;
+    bytes: Uint8Array;
+    contentType: string;
+  } {
+    if (!response.ok)
+      throw new CloudWorkerError(response.error.code, response.error.message);
+    const { path, base64, contentType } = response.payload;
+    if (typeof path !== "string" || typeof base64 !== "string" || typeof contentType !== "string")
+      throw new WorkerProtocolError("WORKER_PROTOCOL_INVALID", "Worker returned an invalid file");
+    return {
+      path,
+      bytes: new Uint8Array(Buffer.from(base64, "base64")),
+      contentType,
+    };
+  }
+
+  async currentSession(input: { userId: string; projectId: string }): Promise<string | null> {
+    const response = await this.request({
+      version: 1,
+      type: "request",
+      id: newWorkerRequestId(),
+      method: "session.current",
+      payload: input,
+    });
+    if (!response.ok)
+      throw new CloudWorkerError(response.error.code, response.error.message);
+    const sessionId = response.payload.sessionId;
+    if (sessionId !== null && typeof sessionId !== "string")
+      throw new WorkerProtocolError("WORKER_PROTOCOL_INVALID", "Worker returned an invalid Session ID");
+    return sessionId;
+  }
+
+  async compileDraft(input: {
+    userId: string;
+    projectId: string;
+    revisionId?: string;
+  }): Promise<{ revisionId: string; artifact: CloudRelease["artifact"] }> {
+    const response = await this.request({
+      version: 1,
+      type: "request",
+      id: newWorkerRequestId(),
+      method: "draft.compile",
+      payload: input,
+    });
+    if (!response.ok)
+      throw new CloudWorkerError(response.error.code, response.error.message);
+    if (typeof response.payload.revisionId !== "string" || !isRecord(response.payload.artifact))
+      throw new WorkerProtocolError("WORKER_PROTOCOL_INVALID", "Worker returned an invalid compiled draft");
+    return {
+      revisionId: response.payload.revisionId,
+      artifact: response.payload.artifact as unknown as CloudRelease["artifact"],
+    };
+  }
+
+  async restoreRelease(input: {
+    userId: string;
+    projectId: string;
+    releaseId: string;
+    expectedDraftRevision: string;
+    operationId: string;
+  }): Promise<{ revisionId: string; duplicate: boolean }> {
+    const response = await this.request({
+      version: 1,
+      type: "request",
+      id: newWorkerRequestId(),
+      method: "draft.restore",
+      payload: input,
+    });
+    if (!response.ok)
+      throw new CloudWorkerError(response.error.code, response.error.message);
+    if (typeof response.payload.revisionId !== "string" || typeof response.payload.duplicate !== "boolean")
+      throw new WorkerProtocolError("WORKER_PROTOCOL_INVALID", "Worker returned an invalid restore result");
+    return { revisionId: response.payload.revisionId, duplicate: response.payload.duplicate };
+  }
+
+  async getAppData(input: {
+    userId: string;
+    projectId: string;
+    scope: "preview" | "production";
+    generation: string;
+    key: string;
+  }): Promise<import("./types").AppDataRecord | null> {
+    const response = await this.request({
+      version: 1,
+      type: "request",
+      id: newWorkerRequestId(),
+      method: "appdata.get",
+      payload: input,
+    });
+    if (!response.ok)
+      throw new CloudWorkerError(response.error.code, response.error.message);
+    const record = response.payload.record;
+    if (record === null) return null;
+    if (!isRecord(record) || typeof record.revision !== "number")
+      throw new WorkerProtocolError("WORKER_PROTOCOL_INVALID", "Worker returned an invalid AppData record");
+    return { value: record.value, revision: record.revision };
+  }
+
+  async listAppData(input: {
+    userId: string;
+    projectId: string;
+    scope: "preview" | "production";
+    generation: string;
+    prefix?: string;
+    cursor?: string;
+    limit: number;
+  }): Promise<{ items: readonly import("./types").AppDataListItem[]; cursor?: string }> {
+    const response = await this.request({
+      version: 1,
+      type: "request",
+      id: newWorkerRequestId(),
+      method: "appdata.list",
+      payload: input,
+    });
+    if (!response.ok)
+      throw new CloudWorkerError(response.error.code, response.error.message);
+    if (!Array.isArray(response.payload.items))
+      throw new WorkerProtocolError("WORKER_PROTOCOL_INVALID", "Worker returned an invalid AppData list");
+    return {
+      items: response.payload.items.map((item) => {
+        if (!isRecord(item) || typeof item.key !== "string" || typeof item.revision !== "number")
+          throw new WorkerProtocolError("WORKER_PROTOCOL_INVALID", "Worker returned an invalid AppData item");
+        return { key: item.key, value: item.value, revision: item.revision };
+      }),
+      ...(typeof response.payload.cursor === "string" ? { cursor: response.payload.cursor } : {}),
+    };
+  }
+
+  async setAppData(input: {
+    userId: string;
+    projectId: string;
+    scope: "preview" | "production";
+    generation: string;
+    key: string;
+    value: unknown;
+    expectedRevision: number | null;
+    operationId: string;
+  }): Promise<{ revision: number }> {
+    const response = await this.request({
+      version: 1,
+      type: "request",
+      id: newWorkerRequestId(),
+      method: "appdata.set",
+      payload: input,
+    });
+    if (!response.ok)
+      throw new CloudWorkerError(response.error.code, response.error.message);
+    if (typeof response.payload.revision !== "number")
+      throw new WorkerProtocolError("WORKER_PROTOCOL_INVALID", "Worker returned an invalid AppData revision");
+    return { revision: response.payload.revision };
+  }
+
+  async removeAppData(input: {
+    userId: string;
+    projectId: string;
+    scope: "preview" | "production";
+    generation: string;
+    key: string;
+    expectedRevision: number;
+    operationId: string;
+  }): Promise<{ revision: number }> {
+    const response = await this.request({
+      version: 1,
+      type: "request",
+      id: newWorkerRequestId(),
+      method: "appdata.remove",
+      payload: input,
+    });
+    if (!response.ok)
+      throw new CloudWorkerError(response.error.code, response.error.message);
+    if (typeof response.payload.revision !== "number")
+      throw new WorkerProtocolError("WORKER_PROTOCOL_INVALID", "Worker returned an invalid AppData revision");
+    return { revision: response.payload.revision };
+  }
+
+  async deleteAccountData(input: {
+    userId: string;
+    operationId?: string;
+  }): Promise<AccountDeletionOperation> {
+    const response = await this.request({
+      version: 1,
+      type: "request",
+      id: newWorkerRequestId(),
+      method: "account.delete",
+      payload: input,
+    });
+    if (!response.ok)
+      throw new CloudWorkerError(response.error.code, response.error.message);
+    return accountDeletionFromPayload(response.payload.deletion);
+  }
+
+  async completeAccountDeletion(input: {
+    userId: string;
+    operationId: string;
+  }): Promise<AccountDeletionOperation> {
+    const response = await this.request({
+      version: 1,
+      type: "request",
+      id: newWorkerRequestId(),
+      method: "account.complete",
+      payload: input,
+    });
+    if (!response.ok)
+      throw new CloudWorkerError(response.error.code, response.error.message);
+    return accountDeletionFromPayload(response.payload.deletion);
+  }
+
+  async failAccountDeletion(input: {
+    userId: string;
+    operationId: string;
+    code: string;
+    message: string;
+  }): Promise<AccountDeletionOperation> {
+    const response = await this.request({
+      version: 1,
+      type: "request",
+      id: newWorkerRequestId(),
+      method: "account.fail",
+      payload: input,
+    });
+    if (!response.ok)
+      throw new CloudWorkerError(response.error.code, response.error.message);
+    return accountDeletionFromPayload(response.payload.deletion);
+  }
+
+  async getAccountDeletion(input: {
+    userId: string;
+    operationId: string;
+  }): Promise<AccountDeletionOperation | null> {
+    const response = await this.request({
+      version: 1,
+      type: "request",
+      id: newWorkerRequestId(),
+      method: "account.status",
+      payload: input,
+    });
+    if (!response.ok) {
+      if (response.error.code === "PROJECT_NOT_FOUND") return null;
+      throw new CloudWorkerError(response.error.code, response.error.message);
+    }
+    return accountDeletionFromPayload(response.payload.deletion);
+  }
+
+  async collectGarbageBlobs(): Promise<{ deleted: number; kept: number }> {
+    const response = await this.request({
+      version: 1,
+      type: "request",
+      id: newWorkerRequestId(),
+      method: "blob.gc",
+      payload: {},
+    });
+    if (!response.ok)
+      throw new CloudWorkerError(response.error.code, response.error.message);
+    if (typeof response.payload.deleted !== "number" || typeof response.payload.kept !== "number")
+      throw new WorkerProtocolError("WORKER_PROTOCOL_INVALID", "Worker returned an invalid Blob GC result");
+    return { deleted: response.payload.deleted, kept: response.payload.kept };
+  }
+
+  async isAccountBlocked(input: { userId: string }): Promise<boolean> {
+    const response = await this.request({
+      version: 1,
+      type: "request",
+      id: newWorkerRequestId(),
+      method: "account.blocked",
+      payload: input,
+    });
+    if (!response.ok)
+      throw new CloudWorkerError(response.error.code, response.error.message);
+    if (typeof response.payload.blocked !== "boolean")
+      throw new WorkerProtocolError("WORKER_PROTOCOL_INVALID", "Worker returned an invalid account state");
+    return response.payload.blocked;
+  }
+
   async close(): Promise<void> {
     if (this.exited) {
       if (this.exitError) throw this.exitError;
       return;
     }
     this.closing = true;
+    this.shutdownInitiated = true;
     clearTimeout(this.startupTimer);
     if (!this.readySucceeded) {
       this.port.terminate();
@@ -380,7 +914,7 @@ export class CloudWorkerClient {
           timer = setTimeout(() => reject(new CloudWorkerError("WORKER_SHUTDOWN_TIMEOUT", "Worker did not stop in time")), this.shutdownTimeoutMs);
         }),
       ]);
-      if (this.exitError) throw this.exitError;
+      if (this.exitError && !this.shutdownInitiated) throw this.exitError;
     } catch (error) {
       this.port.terminate();
       throw error;
@@ -432,25 +966,90 @@ class ChildProcessPort implements WorkerProcessPort {
 function projectFromResponse(response: Extract<WorkerReply, { type: "response" }>): CloudProject {
   if (!response.ok)
     throw new CloudWorkerError(response.error.code, response.error.message);
-  const project = response.payload.project;
+  return projectFromEntries(response.payload.project);
+}
+
+function projectFromEntries(project: unknown): CloudProject {
   if (!isRecord(project) ||
       typeof project.id !== "string" ||
       typeof project.ownerUserId !== "string" ||
       typeof project.name !== "string" ||
+      typeof project.description !== "string" ||
+      typeof project.icon !== "string" ||
+      (project.currentReleaseId !== null && typeof project.currentReleaseId !== "string") ||
+      typeof project.pinned !== "boolean" ||
+      (project.deletedAt !== null && (typeof project.deletedAt !== "number" || !Number.isSafeInteger(project.deletedAt))) ||
+      (project.lastOpenedAt !== null && (typeof project.lastOpenedAt !== "number" || !Number.isSafeInteger(project.lastOpenedAt))) ||
       typeof project.draftRevision !== "string" ||
       typeof project.writerEpoch !== "number" ||
       !Number.isSafeInteger(project.writerEpoch) ||
       typeof project.createdAt !== "number" ||
-      !Number.isSafeInteger(project.createdAt))
+      !Number.isSafeInteger(project.createdAt) ||
+      typeof project.updatedAt !== "number" ||
+      !Number.isSafeInteger(project.updatedAt))
     throw new WorkerProtocolError("WORKER_PROTOCOL_INVALID", "Worker returned an invalid project");
   return {
     id: project.id,
     ownerUserId: project.ownerUserId,
     name: project.name,
+    description: project.description,
+    icon: project.icon,
+    currentReleaseId: project.currentReleaseId,
+    pinned: project.pinned,
+    deletedAt: project.deletedAt,
+    lastOpenedAt: project.lastOpenedAt,
     draftRevision: project.draftRevision,
     writerEpoch: project.writerEpoch,
     createdAt: project.createdAt,
+    updatedAt: project.updatedAt,
   };
+}
+
+function releaseSummaryFromEntries(value: unknown): CloudReleaseSummary {
+  if (!isRecord(value) ||
+      typeof value.id !== "string" ||
+      typeof value.projectId !== "string" ||
+      typeof value.number !== "number" || !Number.isSafeInteger(value.number) ||
+      typeof value.revisionId !== "string" ||
+      typeof value.manifestHash !== "string" ||
+      typeof value.artifactHash !== "string" ||
+      typeof value.contentHash !== "string" ||
+      typeof value.summary !== "string" ||
+      typeof value.operationId !== "string" ||
+      typeof value.createdAt !== "number" || !Number.isSafeInteger(value.createdAt))
+    throw new WorkerProtocolError("WORKER_PROTOCOL_INVALID", "Worker returned an invalid release");
+  return {
+    id: value.id,
+    projectId: value.projectId,
+    number: value.number,
+    revisionId: value.revisionId,
+    manifestHash: value.manifestHash,
+    artifactHash: value.artifactHash,
+    contentHash: value.contentHash,
+    summary: value.summary,
+    operationId: value.operationId,
+    createdAt: value.createdAt,
+  };
+}
+
+function revisionFilesFromEntries(value: unknown): readonly import("./types").RevisionFile[] {
+  if (!Array.isArray(value))
+    throw new WorkerProtocolError("WORKER_PROTOCOL_INVALID", "Worker returned invalid revision files");
+  return value.map(file => {
+    if (!isRecord(file) || !isRecord(file.blob) ||
+        typeof file.path !== "string" || typeof file.blob.hash !== "string" ||
+        typeof file.blob.bytes !== "number" || !Number.isSafeInteger(file.blob.bytes) ||
+        typeof file.blob.contentType !== "string")
+      throw new WorkerProtocolError("WORKER_PROTOCOL_INVALID", "Worker returned an invalid revision file");
+    return {
+      path: file.path,
+      blob: {
+        hash: file.blob.hash,
+        bytes: file.blob.bytes,
+        contentType: file.blob.contentType,
+      },
+    };
+  });
 }
 
 function runFromResponse(response: Extract<WorkerReply, { type: "response" }>): CloudRun {
@@ -525,6 +1124,45 @@ function isRunResult(value: unknown): value is NonNullable<CloudRun["result"]> {
     value.unresolvedInvocations.every((item) => typeof item === "string") &&
     (value.durability === "committed" || value.durability === "uncertain") &&
     (value.cleanup === "complete" || value.cleanup === "incomplete");
+}
+
+function accountDeletionFromPayload(value: unknown): AccountDeletionOperation {
+  if (!isRecord(value) || !isRecord(value.resources))
+    throw new WorkerProtocolError("WORKER_PROTOCOL_INVALID", "Worker returned an invalid account deletion");
+  const resourceState = (input: unknown): "pending" | "completed" | "failed" => {
+    if (input === "pending" || input === "completed" || input === "failed") return input;
+    throw new WorkerProtocolError("WORKER_PROTOCOL_INVALID", "Worker returned invalid deletion resources");
+  };
+  const failure = value.failure;
+  if (
+    typeof value.operationId !== "string" ||
+    typeof value.userId !== "string" ||
+    typeof value.status !== "string" ||
+    typeof value.createdAt !== "number" ||
+    typeof value.updatedAt !== "number" ||
+    (value.completedAt !== null && typeof value.completedAt !== "number") ||
+    (failure !== null && (!isRecord(failure) || typeof failure.code !== "string" || typeof failure.message !== "string"))
+  )
+    throw new WorkerProtocolError("WORKER_PROTOCOL_INVALID", "Worker returned an invalid account deletion");
+  return {
+    operationId: value.operationId,
+    userId: value.userId,
+    status: value.status as AccountDeletionOperation["status"],
+    resources: {
+      runs: resourceState(value.resources.runs),
+      sandboxes: resourceState(value.resources.sandboxes),
+      journal: resourceState(value.resources.journal),
+      projects: resourceState(value.resources.projects),
+      blobs: resourceState(value.resources.blobs),
+      auth: resourceState(value.resources.auth),
+    },
+    failure: failure === null
+      ? null
+      : { code: (failure as { code: string }).code, message: (failure as { message: string }).message },
+    createdAt: value.createdAt,
+    updatedAt: value.updatedAt,
+    completedAt: value.completedAt as number | null,
+  };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

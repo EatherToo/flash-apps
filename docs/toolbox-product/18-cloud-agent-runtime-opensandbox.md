@@ -1,6 +1,8 @@
 # 18 · 云端 Agent 运行方案（OpenSandbox）
 
-> 状态：SQLite ProductStore/本地 Blob、SDK Run 累计 token 预算、私有 allowlist Principal resolver、Project owner 授权、BFF/Worker、OpenSandbox Runner 与 Draft Workspace 接入已有实现。本机 OpenSandbox Server 1.3.1 + Docker backend 已通过 opt-in 文件写入、固定命令、ScriptedModel SDK Run、Draft 提交与清理 smoke test；这不是 Docker 隔离强度或生产 backend 验收。账号 provisioning、贯通认证的 BFF→Worker→Sandbox Run E2E、create_unknown 故障注入、TTL/取消和生产 backend 隔离验收仍未完成。该方案是浏览器本地优先产品的**可选云端执行模式**，不改变当前本机 IndexedDB 默认行为。云端用户账号、认证、会话与账号删除的独立方案见 [19：云端用户系统](19-cloud-user-system.md)；本文件只定义 Agent/Project 对该身份边界的依赖。
+> 状态：纯云端模式已按计划落地。SQLite ProductStore/本地 Blob、SDK Run 累计 token 预算、公开注册/allowlist 邮箱注册与验证、Project owner 授权、BFF/Worker、OpenSandbox Runner 与 Draft Workspace 均有实现。服务端权威编译/发布（`CloudPublisher` + `@flash/toolbox-compiler`）、Release/Artifact/历史恢复草稿、Draft revision 文件列表与下载、AppData preview/production generation fencing、附件 Blob 下载与不可达 Blob GC、账号删除持久操作台账（`deletion_operations`，分阶段清理与失败重试）、Run `needs_recovery` 用户确认处理均已落地。模型目录只下发脱敏描述；Run 携带 `modelId`、能力不匹配拒绝、运行中禁止切换、Session 懒恢复与刷新后 Run/观察 cursor 恢复均已接入。
+>
+> 验收证据：本机 OpenSandbox Server 1.3.1 + Docker backend 已通过 opt-in 真实闭环测试（BFF→Worker→OpenSandbox→确定性模型夹具→Draft/Release/预览/取消/模型切换/跨用户 404）。这不是 Docker 隔离强度或生产 backend 验收；生产部署仍需锁定 OpenSandbox release、SDK 与镜像 digest。运行时桥接支持 `flash.data`、`flash.compute` 与用户触发的 `flash.files`（pick/read/createOutput/download，按 manifest capability 授权、实例内句柄与配额限制，下载由宿主完成）。进度与 TDD 记录见 [实施进度](IMPLEMENTATION_PROGRESS.md)；云端用户账号与认证边界见 [19：云端用户系统](19-cloud-user-system.md)。
 >
 > 技术核对基线：OpenSandbox 官方仓库及文档，2026-12-27 查阅；部署时必须锁定经过验收的 OpenSandbox release、SDK 版本和容器镜像 digest，不以 `main` 或 `latest` 作为生产版本。
 

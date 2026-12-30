@@ -5,10 +5,12 @@ import {
   useRouteError,
 } from "react-router";
 import { Shell } from "./Shell";
-import { LibraryPage } from "./LibraryPage";
 import "./product.css";
 import { initializeOfflineController } from "./platform/offline-controller";
 import { initializeInstallController } from "./platform/install-controller";
+import { CloudSessionProvider, RequireCloudAuth } from "./cloud/CloudSessionContext";
+import { LoginPage, SignUpPage, VerifyEmailPage } from "./cloud/AuthPages";
+import { CloudLibraryPage, CloudCreatePage } from "./cloud/CloudPages";
 initializeOfflineController();
 initializeInstallController();
 function ErrorPage() {
@@ -25,16 +27,35 @@ function ErrorPage() {
 }
 const router = createBrowserRouter([
   {
-    element: <Shell />,
+    element: (
+      <CloudSessionProvider>
+        <Shell />
+      </CloudSessionProvider>
+    ),
     errorElement: <ErrorPage />,
     children: [
-      { path: "/", element: <LibraryPage /> },
-      { path: "/new", lazy: () => import("./CreatePage") },
+      { path: "/", element: <RequireCloudAuth><CloudLibraryPage /></RequireCloudAuth> },
+      { path: "/new", element: <RequireCloudAuth><CloudCreatePage /></RequireCloudAuth> },
       {
         path: "/projects/:projectId/edit",
-        lazy: () => import("./editor/EditorPage"),
+        element: <RequireCloudAuth><CloudEditorRoute /></RequireCloudAuth>,
       },
     ],
+  },
+  {
+    path: "/login",
+    element: <LoginPage />,
+    errorElement: <ErrorPage />,
+  },
+  {
+    path: "/signup",
+    element: <SignUpPage />,
+    errorElement: <ErrorPage />,
+  },
+  {
+    path: "/verify-email",
+    element: <VerifyEmailPage />,
+    errorElement: <ErrorPage />,
   },
   {
     path: "/apps/:projectId",
@@ -56,6 +77,14 @@ const router = createBrowserRouter([
     ),
   },
 ]);
+import { useParams } from "react-router";
+import { CloudEditorPage } from "./cloud/CloudPages";
+
+function CloudEditorRoute() {
+  const { projectId } = useParams();
+  return <CloudEditorPage projectId={projectId!} />;
+}
+
 export function ProductApp() {
   return <RouterProvider router={router} />;
 }

@@ -16,7 +16,7 @@ import { assertLease } from "./editor-lease";
 import type { EditorLease } from "./editor-lease";
 import { checkpointFrom, restoreCheckpoint } from "./checkpoints";
 import { readSnapshot } from "./snapshots";
-import { artifactContentHash } from "../compilation/artifact-integrity";
+import { artifactContentHash } from "@flash/toolbox-compiler";
 import { projectPublishReadiness } from "./publish-readiness";
 
 export interface PublishCommand {

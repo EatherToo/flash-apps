@@ -162,16 +162,6 @@ export function verificationProvider(): Plugin {
             last?.role === "tool" &&
             lastCall?.function.name === "write_files"
           )
-            name = "check_app";
-          else if (
-            last?.role === "tool" &&
-            lastCall?.function.name === "check_app"
-          )
-            name = "preview_app";
-          else if (
-            last?.role === "tool" &&
-            lastCall?.function.name === "preview_app"
-          )
             name = "";
           res.setHeader("content-type", "text/event-stream");
           res.setHeader("cache-control", "no-store");

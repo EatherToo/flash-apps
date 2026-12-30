@@ -13,7 +13,7 @@ import {
   sha256,
 } from "@flash/toolbox-contracts";
 import { ToolboxDatabase } from "./persistence/database";
-import { artifactContentHash } from "./compilation/artifact-integrity";
+import { artifactContentHash } from "@flash/toolbox-compiler";
 import {
   acquireEditor,
   createProductWorkspace,

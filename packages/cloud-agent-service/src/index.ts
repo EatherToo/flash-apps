@@ -61,8 +61,14 @@ export type {
   RunObservation,
   RunObservationPage,
 } from "./cloud-agent-runtime";
-export { CloudModelConfigurationError, readCloudModelConfig } from "./model-config";
-export type { CloudModelConfig } from "./model-config";
+export { CloudModelConfigurationError } from "./model-config";
+export { createModelCatalog, describeModels, readCloudModelCatalog } from "./model-catalog";
+export type {
+  CloudModelCatalog,
+  CloudModelConfigEntry,
+  CloudModelDescriptor,
+  CloudModelProviderKind,
+} from "./model-catalog";
 export { CloudWorkerService } from "./worker-service";
 export {
   MAX_WORKER_IN_FLIGHT,

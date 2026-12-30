@@ -122,13 +122,15 @@ export {
   prepareInputSubmission,
   acknowledgeInputSubmission,
 } from "./inputs/input-submission";
-export { compileArtifact } from "./compilation/compile-artifact";
-export type { Compiler } from "./compilation/compile-artifact";
-export { resourceToken, resolveProjectPath } from "./compilation/paths";
-export { inspectJavascript } from "./compilation/javascript-policy";
-export { artifactContentHash } from "./compilation/artifact-integrity";
-export { approvedLibraries } from "./compilation/approved-libraries";
-export type { ApprovedLibrary } from "./compilation/approved-libraries";
+export {
+  compileArtifact,
+  resourceToken,
+  resolveProjectPath,
+  inspectJavascript,
+  artifactContentHash,
+  approvedLibraries,
+} from "@flash/toolbox-compiler";
+export type { ApprovedLibrary, Compiler } from "@flash/toolbox-compiler";
 export { mountRuntime } from "./runtime/mount-runtime";
 export type { RuntimeEvent, RuntimeMountOptions } from "./runtime/types";
 export { exportProjectPackage } from "./archives/project-export";

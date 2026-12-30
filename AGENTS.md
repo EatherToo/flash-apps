@@ -20,7 +20,8 @@
 | `packages/agent-loop-sdk/src/` | 通用会话、模型协议、工具调度、Journal、上下文压缩及平台宿主 |
 | `packages/toolbox-contracts/src/` | 产品实体、格式、协议、校验与内容 Hash；不依赖 UI、数据库或 SDK |
 | `packages/toolbox-core/src/` | Flash 产品用例、事务、生成装配、隔离运行和数据维护；不依赖 React |
-| `packages/cloud-agent-service/src/` | Node-only 云端身份授权、Agent 服务边界与持久化 adapter；不依赖浏览器 UI 或产品 Dexie Core |
+| `packages/toolbox-compiler/src/` | 平台无关的权威编译、策略校验与审核库锁定；浏览器与 Node 均可复用，不依赖产品 Core、React 或 Dexie |
+| `packages/cloud-agent-service/src/` | Node-only 云端身份授权、Agent 服务边界、权威编译发布与持久化 adapter；不依赖浏览器 UI 或产品 Dexie Core |
 | `apps/toolbox/src/product/` | 真实产品页面、浏览器交互与应用依赖装配 |
 | `apps/toolbox/src/prototype/` | 仅开发环境启用的原型、示例数据和原型状态 |
 | `apps/runtime/` | 独立 origin 的运行壳；不可引入宿主产品服务 |
@@ -35,7 +36,8 @@
 - SDK `providers/`：`ModelProvider` 抽象类与 Responses、Chat Completions、Anthropic 三个实现。协议编码/解析属于各实现；HTTP 共性使用组合；重试、超时、预算和工具调度仍由执行层负责。
 - SDK `session/`：SessionPort、输入恢复和中断恢复。`AgentSession` 保持唯一执行权；Host 用关闭通知管理所有权，不覆盖 Session 方法。
 - SDK `content-types.ts`：平台无关消息内容类型。`images.ts` 负责内容转换、图片校验，不反向拥有公共消息契约。
-- `packages/cloud-agent-service/`：云端 Node 服务端适配器与产品持久化；复用 SDK 公共 Session API，不实现第二套 Agent Loop，不导入 `toolbox-core`、React 或浏览器页面。
+- `packages/cloud-agent-service/`：云端 Node 服务端适配器与产品持久化；复用 SDK 公共 Session API，不实现第二套 Agent Loop，不导入 `toolbox-core`、React 或浏览器页面。权威编译经 `@flash/toolbox-compiler` 与 Node esbuild adapter 执行。
+- `packages/toolbox-compiler/`：纯编译与策略包，供产品 Core 与云端服务共同依赖；不得依赖 `toolbox-core`、`agent-loop`、React 或 Dexie。
 - Core `models/`：端点边界、内存凭据、目录发现、服务配置、Adapter 装配、产品错误提示。
 - Core `projects/`：项目、编辑租约、快照、工作区、检查点、依赖锁、恢复、发布和预览查询。
 - Core `persistence/`：Dexie schema、存储行、不可变 Blob 和二进制适配。事务由用例拥有，不给每张表包通用 Repository。

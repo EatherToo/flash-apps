@@ -5,11 +5,8 @@
   "packageManager": "pnpm@10.26.0",
   "engines": { "node": ">=24.0.0" },
   "scripts": {
-    "dev:provider-proxy": "node scripts/provider-proxy.mjs",
-    "probe:cache-storage": "node scripts/cache-storage-probe.mjs",
-    "check:webkit": "pnpm build && pnpm --filter @flash/toolbox test:webkit && pnpm --filter @flash/toolbox test:webkit:private && pnpm --filter @flash/toolbox test:webkit:offline",
-    "dev:toolbox": "pnpm --parallel --filter @flash/toolbox --filter @flash/app-runtime dev",
-    "test:toolbox": "pnpm --filter @flash/agent-loop build && pnpm exec vitest run packages/toolbox-contracts packages/toolbox-core && pnpm --filter @flash/toolbox test:ui && pnpm --filter @flash/toolbox test:offline && pnpm --filter @flash/toolbox test:upgrade",
+    "dev:cloud": "node scripts/dev-cloud.mjs",
+    "test:toolbox": "pnpm --filter @flash/agent-loop build && pnpm exec vitest run packages/toolbox-contracts packages/toolbox-core && pnpm --filter @flash/toolbox test:ui",
     "test": "pnpm --filter @flash/agent-loop build && pnpm test:unit",
     "test:unit": "pnpm --filter @flash/cloud-agent-service build && vitest run",
     "check:architecture": "node scripts/check-architecture.mjs",
@@ -17,7 +14,7 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "build": "pnpm -r --if-present build",
     "test:browser": "playwright test",
-    "check": "pnpm check:architecture && pnpm build && pnpm typecheck && pnpm test:unit && pnpm test:browser && pnpm --filter @flash/toolbox test:ui && pnpm --filter @flash/toolbox exec playwright test -c playwright.offline.config.ts && pnpm --filter @flash/toolbox test:upgrade"
+    "check": "pnpm check:architecture && pnpm build && pnpm typecheck && pnpm test:unit && pnpm test:browser && pnpm --filter @flash/toolbox test:ui"
   },
   "devDependencies": {
     "@playwright/test": "1.61.1",

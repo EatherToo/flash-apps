@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { link, mkdir, open, unlink } from "node:fs/promises";
+import { link, mkdir, open, readdir, stat, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { BlobRef } from "./types";
 
@@ -133,6 +133,40 @@ export class LocalBlobStore {
     } catch (error) {
       if (errorCode(error) !== "ENOENT") throw error;
     }
+  }
+
+  async listRefs(): Promise<BlobRef[]> {
+    const refs: BlobRef[] = [];
+    let prefixes: string[];
+    try {
+      prefixes = await readdir(join(this.directory, "sha256"));
+    } catch (error) {
+      if (errorCode(error) === "ENOENT") return refs;
+      throw error;
+    }
+    for (const prefix of prefixes) {
+      if (!/^[a-f0-9]{2}$/.test(prefix)) continue;
+      const directory = join(this.directory, "sha256", prefix);
+      let names: string[];
+      try {
+        names = await readdir(directory);
+      } catch (error) {
+        if (errorCode(error) === "ENOENT") continue;
+        throw error;
+      }
+      for (const name of names) {
+        if (!/^[a-f0-9]{62}$/.test(name)) continue;
+        const filePath = join(directory, name);
+        const info = await stat(filePath);
+        if (!info.isFile()) continue;
+        refs.push({
+          hash: `${prefix}${name}`,
+          bytes: info.size,
+          contentType: "application/octet-stream",
+        });
+      }
+    }
+    return refs;
   }
 
   private path(ref: BlobRef): string {

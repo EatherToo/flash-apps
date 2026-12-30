@@ -32,10 +32,8 @@ const WRITER_RENEW_INTERVAL_MS = 10_000;
 export interface CloudAgentRuntimeOptions {
   store: ProductStoreSqlite;
   journalPath: string;
-  model: ModelAdapter;
-  modelId: string;
+  catalog: import("./model-catalog").CloudModelCatalog;
   limits?: Partial<Limits>;
-  estimateCost?: (usage: UsageRecord) => number | undefined;
   onBackgroundError?: (error: unknown) => void;
   blobs?: LocalBlobStore;
   sandboxRunner?: OpenSandboxRunner;
@@ -71,7 +69,10 @@ export class CloudAgentRuntimeError extends Error {
 export class CloudAgentRuntime {
   private readonly journal: ReturnType<typeof createSQLiteJournal>;
   private readonly sessions = new Map<string, AgentSession>();
+  private readonly sessionModels = new Map<string, string>();
+  private readonly activeSessionRuns = new Map<string, string>();
   private readonly activeRuns = new Map<string, {
+    userId: string;
     run: AgentRun;
     completion: Promise<RunResult>;
     observations: RunObservationLog;
@@ -116,34 +117,64 @@ export class CloudAgentRuntime {
     sessionId: string;
     clientRequestId: string;
     text: string;
+    modelId: string;
+    images?: readonly { readonly blob: string; readonly contentType: string }[];
   }): Promise<CloudRunExecution> {
     this.assertOpen();
     return this.withSessionLock(input.sessionId, async () => {
-      let session = this.sessions.get(input.sessionId);
-      if (!session)
-        throw new CloudAgentRuntimeError("SESSION_NOT_FOUND", "Agent Session does not exist");
       if (typeof input.text !== "string" || input.text.trim().length === 0 || input.text.length > 32_000)
         throw new CloudAgentRuntimeError("INVALID_INPUT", "Run text must be 1–32000 characters");
-
+      const model = this.options.catalog.resolve(input.modelId);
+      if (!model)
+        throw new CloudAgentRuntimeError("UNKNOWN_MODEL", "Selected model is not available");
+      if (input.images && input.images.length > 0 && !model.capabilities.images)
+        throw new CloudAgentRuntimeError(
+          "INVALID_MODEL_CAPABILITY",
+          "Selected model does not accept image input",
+        );
+      const previous = await this.options.store.findSubmission({
+        userId: input.userId,
+        projectId: input.projectId,
+        sessionId: input.sessionId,
+        clientRequestId: input.clientRequestId,
+        input: submissionInput(input),
+      });
+      if (previous) return this.restoreDuplicate(previous, input.userId);
+      if (this.activeSessionRuns.has(input.sessionId)) {
+        const currentModelId = this.sessionModels.get(input.sessionId);
+        throw currentModelId !== undefined && currentModelId !== input.modelId
+          ? new CloudAgentRuntimeError(
+              "MODEL_SWITCH_BUSY",
+              "The model cannot be changed while this Session is running",
+            )
+          : new CloudAgentRuntimeError("SESSION_BUSY", "Agent Session is not ready");
+      }
+      let session = await this.resolveSession(input);
+      if (session.snapshot().status !== "ready")
+        throw new CloudAgentRuntimeError("SESSION_BUSY", "Agent Session is not ready");
+      if (this.sessionModels.get(input.sessionId) !== input.modelId) {
+        await session.close();
+        this.sessions.delete(input.sessionId);
+        this.sessionContexts.delete(input.sessionId);
+        session = await this.openSdkSession(input.sessionId, input.modelId);
+        if (session.snapshot().status !== "ready")
+          throw new CloudAgentRuntimeError("SESSION_BUSY", "Agent Session is not ready");
+      }
+      await this.options.store.setOwnedSessionModel({
+        userId: input.userId,
+        sessionId: input.sessionId,
+        modelId: input.modelId,
+      });
       const submission = await this.options.store.createSubmission({
         userId: input.userId,
         projectId: input.projectId,
         sessionId: input.sessionId,
         ownerId: "cloud-agent-worker",
         clientRequestId: input.clientRequestId,
-        input: { text: input.text },
+        input: submissionInput(input),
       });
       if (submission.duplicate)
         return this.restoreDuplicate(submission, input.userId);
-      if (session.snapshot().status !== "ready") {
-        await this.options.store.setSubmissionState({
-          userId: input.userId,
-          submissionId: submission.id,
-          state: "rejected",
-        });
-        await this.options.store.releaseProjectWriter(leaseFor(submission));
-        throw new CloudAgentRuntimeError("SESSION_BUSY", "Agent Session is not ready");
-      }
 
       const lease = leaseFor(submission);
       let runContext: {
@@ -244,6 +275,31 @@ export class CloudAgentRuntime {
     execution.run.cancel("user_cancelled");
   }
 
+  async cancelOwnedRuns(userId: string): Promise<number> {
+    this.assertOpen();
+    const executions = [...this.activeRuns.values()].filter((execution) => execution.userId === userId);
+    for (const execution of executions) execution.run.cancel("account_deleted");
+    await Promise.allSettled(executions.map((execution) => execution.completion));
+    return executions.length;
+  }
+
+  async deleteOwnedSessions(input: { userId: string; sessionIds: readonly string[] }): Promise<number> {
+    this.assertOpen();
+    const ids = new Set(input.sessionIds);
+    for (const [sessionId, session] of [...this.sessions.entries()]) {
+      if (!ids.has(sessionId)) continue;
+      try {
+        await session.close();
+      } catch {
+        // Session cleanup continues so its journal data can still be removed.
+      }
+      this.sessions.delete(sessionId);
+      this.sessionModels.delete(sessionId);
+      this.sessionContexts.delete(sessionId);
+    }
+    return this.journal.deleteSessions(input.sessionIds);
+  }
+
   observations(runId: string, afterCursor: number): RunObservationPage {
     this.assertOpen();
     const execution = this.activeRuns.get(runId);
@@ -287,9 +343,33 @@ export class CloudAgentRuntime {
       throw new AggregateError(failures, "Cloud Agent runtime shutdown failed");
   }
 
-  private async openSdkSession(sessionId: string): Promise<AgentSession> {
-    const existing = this.sessions.get(sessionId);
+  private async resolveSession(input: {
+    userId: string;
+    projectId: string;
+    sessionId: string;
+    modelId: string;
+  }): Promise<AgentSession> {
+    const owned = await this.options.store.getOwnedSession({
+      userId: input.userId,
+      projectId: input.projectId,
+      sessionId: input.sessionId,
+    });
+    if (!owned)
+      throw new CloudAgentRuntimeError("SESSION_NOT_FOUND", "Agent Session does not exist");
+    const existing = this.sessions.get(input.sessionId);
     if (existing) return existing;
+    return this.openSdkSession(input.sessionId, input.modelId);
+  }
+
+  private async openSdkSession(
+    sessionId: string,
+    modelId: string = this.options.catalog.defaultModelId,
+  ): Promise<AgentSession> {
+    const existing = this.sessions.get(sessionId);
+    if (existing && this.sessionModels.get(sessionId) === modelId) return existing;
+    const model = this.options.catalog.resolve(modelId);
+    if (!model)
+      throw new CloudAgentRuntimeError("UNKNOWN_MODEL", "Selected model is not available");
     const sessionContext: {
       sessionId: string;
       runId: string | undefined;
@@ -307,11 +387,22 @@ export class CloudAgentRuntime {
       journal: import("@flash/agent-loop").JournalStore;
     } = {
       sessionId,
-      model: this.options.model,
-      modelId: this.options.modelId,
+      model: this.options.catalog.adapterFor(modelId),
+      modelId: model.modelId,
       journal: this.journal,
-      ...(this.options.limits === undefined ? {} : { limits: this.options.limits }),
-      ...(this.options.estimateCost === undefined ? {} : { estimateCost: this.options.estimateCost }),
+      limits: {
+        maxModelCalls: this.options.catalog.maxSteps,
+        maxTotalTokens: this.options.catalog.maxTotalTokens,
+        maxCostUsd: this.options.catalog.maxCostUsd,
+      },
+      estimateCost: (usage) => {
+        if (usage.inputTokens === undefined || usage.outputTokens === undefined)
+          return undefined;
+        return (
+          usage.inputTokens * model.pricing.inputUsdPerMillion +
+          usage.outputTokens * model.pricing.outputUsdPerMillion
+        ) / 1_000_000;
+      },
       ...(cloudTools === undefined
         ? {}
         : {
@@ -324,6 +415,7 @@ export class CloudAgentRuntime {
       ? await openSdkSession(sessionOptions)
       : await createSdkSession(sessionOptions);
     this.sessions.set(sessionId, session);
+    this.sessionModels.set(sessionId, modelId);
     this.sessionContexts.set(sessionId, sessionContext);
     return session;
   }
@@ -374,6 +466,7 @@ export class CloudAgentRuntime {
   ): CloudRunExecution {
     const observations = runContext?.observations ?? new RunObservationLog();
     const observationTask = collectObservations(run, observations);
+    this.activeSessionRuns.set(submission.sessionId, run.id);
     let lease = initialLease;
     let leaseFailure: unknown;
     const renewTimer = setInterval(() => {
@@ -434,10 +527,12 @@ export class CloudAgentRuntime {
         else stateFailure = new AggregateError([stateFailure, error], "Run settlement and lease release failed");
       }
       observations.finish();
+      if (this.activeSessionRuns.get(submission.sessionId) === run.id)
+        this.activeSessionRuns.delete(submission.sessionId);
       if (stateFailure !== undefined) throw stateFailure;
       return result;
     });
-    const execution = { run, completion, observations };
+    const execution = { userId, run, completion, observations };
     this.activeRuns.set(run.id, execution);
     void completion.catch((error: unknown) => this.backgroundError(error));
     void observationTask.catch((error: unknown) => this.backgroundError(error));
@@ -620,6 +715,18 @@ class RunObservationLog {
 async function collectObservations(run: AgentRun, log: RunObservationLog): Promise<void> {
   for await (const event of run.events)
     log.append(event);
+}
+
+function submissionInput(input: {
+  text: string;
+  modelId: string;
+  images?: readonly { readonly blob: string; readonly contentType: string }[];
+}) {
+  return {
+    text: input.text,
+    modelId: input.modelId,
+    ...(input.images && input.images.length ? { images: input.images } : {}),
+  };
 }
 
 function leaseFor(submission: CloudSubmission): ProjectWriterLease {

@@ -17,6 +17,7 @@ export function createSQLiteJournal(
   path: string,
   options: SQLiteJournalOptions = {},
 ): JournalStore & {
+  deleteSessions(sessionIds: readonly string[]): number;
   dispose(): void;
   walSizeBytes(): number;
   checkpoint(mode?: 'PASSIVE' | 'TRUNCATE'): void;
@@ -110,6 +111,22 @@ export function createSQLiteJournal(
         async flush() { assertOwner(); },
         async close() { close(); }
       };
+    },
+    deleteSessions(sessionIds) {
+      if (sessionIds.length === 0) return 0;
+      return transaction(() => {
+        let deleted = 0;
+        const removeEvents = db.prepare('DELETE FROM events WHERE session=?');
+        const removeCommands = db.prepare('DELETE FROM commands WHERE session=?');
+        const removeSession = db.prepare('DELETE FROM sessions WHERE id=?');
+        for (const id of sessionIds) {
+          if (typeof id !== 'string' || !id) continue;
+          deleted += Number(removeEvents.run(id).changes);
+          removeCommands.run(id);
+          removeSession.run(id);
+        }
+        return deleted;
+      });
     },
     walSizeBytes() {
       try {

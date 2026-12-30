@@ -1,6 +1,6 @@
 import type { JournalStore, Limits, ModelAdapter } from "@flash/agent-loop";
 import type { InputAttachment } from "@flash/toolbox-contracts";
-import type { Compiler } from "../compilation/compile-artifact";
+import type { Compiler } from "@flash/toolbox-compiler";
 
 export interface ProjectAgentOptions {
   model: ModelAdapter;

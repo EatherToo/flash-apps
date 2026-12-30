@@ -1,0 +1,261 @@
+.cloud-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px;
+  min-height: 0;
+  height: 100%;
+}
+.cloud-editor-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.cloud-editor-header > div:first-child {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.cloud-editor-header h1 {
+  margin: 0;
+  font-size: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cloud-publish-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cloud-publish-controls input {
+  min-width: 180px;
+  padding: 8px 10px;
+  border: 1px solid var(--control-line, var(--line));
+  border-radius: 7px;
+  background: var(--canvas);
+  color: var(--text);
+  font-size: 13px;
+}
+.cloud-editor-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(320px, 0.9fr);
+  gap: 14px;
+  min-height: 0;
+  flex: 1;
+}
+.cloud-preview {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--canvas);
+  overflow: hidden;
+}
+.cloud-preview .preview-content {
+  flex: 1;
+  min-height: 360px;
+  display: flex;
+}
+.cloud-app-frame {
+  flex: 1;
+  width: 100%;
+  min-height: 360px;
+  border: 0;
+  background: #fff;
+}
+.run-command-output {
+  margin: 8px 14px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #0f172a;
+  color: #e2e8f0;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.cloud-release-history {
+  border-top: 1px solid var(--line);
+  padding: 10px 14px;
+  max-height: 180px;
+  overflow: auto;
+}
+.cloud-release-history h2 {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+.cloud-release-history ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.cloud-release-history li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+}
+.cloud-release-history li > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.cloud-release-history li span {
+  color: var(--muted, var(--text));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cloud-release-history li small {
+  color: var(--muted, var(--text));
+}
+.cloud-editor-chat {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--canvas);
+}
+.cloud-editor-chat .conversation-thread {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.cloud-standalone {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+.cloud-standalone .standalone-toolbar small {
+  display: block;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+.cloud-standalone-frame {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.cloud-standalone-frame .cloud-app-frame {
+  min-height: 0;
+}
+.inline-notice {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--accent-surface, #eef0ff);
+  color: var(--text);
+  font-size: 13px;
+}
+.profile-button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.profile-button:hover {
+  background: var(--hover, #0000000d);
+}
+.model-option-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.model-option-name {
+  font-size: 13px;
+}
+.model-option-meta {
+  font-size: 11px;
+  color: var(--text-secondary, #6b7280);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: rgba(15, 23, 42, 0.42);
+}
+.account-dialog {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 80;
+  width: min(420px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--canvas);
+  color: var(--text);
+  box-shadow: 0 12px 40px #0003;
+}
+.account-dialog h2 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+.account-email {
+  margin: 4px 0 12px;
+  color: var(--text-secondary, #6b7280);
+  font-size: 13px;
+}
+.account-actions {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.account-danger {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+}
+.account-danger p {
+  margin: 0;
+  color: var(--text-secondary, #6b7280);
+}
+.account-danger label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.account-danger input {
+  padding: 8px 10px;
+  border: 1px solid var(--control-line, var(--line));
+  border-radius: 7px;
+  background: var(--canvas);
+  color: var(--text);
+}
+.button.danger {
+  align-self: flex-start;
+  background: #b42318;
+  color: #fff;
+  border: 0;
+}
+@media (max-width: 900px) {
+  .cloud-editor-body {
+    grid-template-columns: 1fr;
+  }
+}

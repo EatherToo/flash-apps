@@ -7,6 +7,14 @@ const notices = workerNotices();
 
 export default defineConfig({
   build: { license: { fileName: "THIRD_PARTY_LICENSES.md" } },
+  server: {
+    proxy: {
+      "/api": {
+        target: process.env.CLOUD_API_TARGET ?? "http://127.0.0.1:3200",
+        changeOrigin: true,
+      },
+    },
+  },
   plugins: [
     react(),
     verificationProvider(),
@@ -19,7 +27,7 @@ export default defineConfig({
         name: "Flash Apps",
         short_name: "Flash",
         description:
-          "本机个人 AI 工具箱。应用、草稿和发布都留在这台浏览器里。",
+          "云端 AI 应用工具箱。应用、草稿和发布保存在你的云端账号里。",
         lang: "zh-CN",
         start_url: "/",
         scope: "/",
@@ -66,7 +74,6 @@ export default defineConfig({
       workbox: {
         globPatterns: ["**/*.{js,css,html,svg,png,wasm}", "*LICENSES.md"],
         maximumFileSizeToCacheInBytes: 16 * 1024 * 1024,
-        navigateFallbackDenylist: [/^\/__verification/],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
       },
