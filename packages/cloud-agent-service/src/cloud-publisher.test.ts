@@ -188,6 +188,41 @@ describe("CloudPublisher", () => {
     });
   });
 
+  it("ignores unreachable test files when locking libraries and allows top-level await in the app entry", async () => {
+    const withTests = await createDraft({
+      ...files,
+      "test/smoke.test.mjs": "const name = './helper.js';\nawait import(name);\n",
+    });
+    const first = await publisher.compileDraft({
+      userId: "user-a",
+      projectId: withTests.project.id,
+    });
+    expect(first.artifact.javascript).toContain("hello");
+
+    const withTopLevelAwait = await createDraft({
+      ...files,
+      "main.js":
+        "const csv = await import('@flash/lib/csv');document.querySelector('#app').textContent=String(Boolean(csv.default));",
+    });
+    const second = await publisher.compileDraft({
+      userId: "user-a",
+      projectId: withTopLevelAwait.project.id,
+    });
+    expect(second.artifact.dependencyLock).toMatchObject([
+      { alias: "@flash/lib/csv", packageName: "papaparse", version: "5.7.1" },
+    ]);
+  });
+
+  it("reports an empty draft compile as VALIDATION_REQUIRED", async () => {
+    const project = await store.createProject({ ownerUserId: "user-a", name: "Empty" });
+    await expect(publisher.compileDraft({ userId: "user-a", projectId: project.id }))
+      .rejects.toMatchObject({
+        name: "CloudPublishError",
+        code: "VALIDATION_REQUIRED",
+        message: "Draft has no files to compile",
+      });
+  });
+
   it("rejects stale revisions, release conflicts and unchanged drafts", async () => {
     const { project, revision } = await createDraft();
     await expect(publisher.publish({

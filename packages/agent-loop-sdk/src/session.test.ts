@@ -93,6 +93,36 @@ describe('durable agent sessions', () => {
     await session.close();
   });
 
+  it('treats a write precondition conflict as a failed tool result, not an unknown side effect', async () => {
+    let modelCalls = 0;
+    const model: ModelAdapter = {
+      id: 'test',
+      async *stream() {
+        modelCalls++;
+        if (modelCalls === 1) {
+          yield { type: 'tool.start', id: 'w', name: 'write' };
+          yield { type: 'tool.delta', id: 'w', delta: '{}' };
+          yield { type: 'usage', usage: { inputTokens: 20, outputTokens: 3 } };
+          yield { type: 'finish', reason: 'tool_calls' };
+          return;
+        }
+        yield* text('done');
+      }
+    };
+    const write: AgentTool = {
+      ...read,
+      name: 'write',
+      effect: 'write',
+      async execute() {
+        throw Object.assign(new Error('File content hash changed'), { code: 'REVISION_CONFLICT' });
+      }
+    };
+    const session = await createSession({ model, modelId: 'm', authorize: async () => true, tools: [write] });
+    const result = await (await session.start({ text: 'edit' })).result;
+    expect(result).toMatchObject({ status: 'completed', reason: 'model_stop', unresolvedInvocations: [] });
+    expect(modelCalls).toBe(2);
+    await session.close();
+  });
   it('repairs unanswered model tool calls without deleting their side-effect history', async () => {
     const journal = createMemoryJournal();
     const writer = await journal.openWriter('repair-pairs');

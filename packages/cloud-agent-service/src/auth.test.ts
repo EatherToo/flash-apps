@@ -107,6 +107,98 @@ describe("createPrivateAuth", () => {
     expect(await session.json()).toBeNull();
   });
 
+  it("resets a password once and invalidates existing sessions", async () => {
+    const verification: string[] = [];
+    const passwordReset: string[] = [];
+    const auth = await createAuth({
+      emailVerificationSink: ({ url }) => { verification.push(url); },
+      passwordResetSink: ({ url }) => { passwordReset.push(url); },
+    });
+    await auth.handler(new Request("http://localhost:3000/api/auth/sign-up/email", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://localhost:3000" },
+      body: JSON.stringify({
+        name: "Alpha",
+        email: "alpha@example.com",
+        password: "A-safe-test-password-123!",
+      }),
+    }));
+    await auth.handler(new Request(verification[0]!));
+    const signedIn = await auth.handler(new Request("http://localhost:3000/api/auth/sign-in/email", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://localhost:3000" },
+      body: JSON.stringify({ email: "alpha@example.com", password: "A-safe-test-password-123!" }),
+    }));
+    const cookie = signedIn.headers.getSetCookie().map(value => value.split(";")[0]).join("; ");
+
+    const resetRequested = await auth.handler(new Request(
+      "http://localhost:3000/api/auth/request-password-reset",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: "http://localhost:3000" },
+        body: JSON.stringify({
+          email: "alpha@example.com",
+          redirectTo: "http://localhost:3000/reset-password",
+        }),
+      },
+    ));
+    expect(resetRequested.status).toBe(200);
+    expect(passwordReset).toHaveLength(1);
+
+    const resetUrl = new URL(passwordReset[0]!);
+    const resetToken = resetUrl.pathname.split("/").at(-1);
+    const reset = await auth.handler(new Request(
+      "http://localhost:3000/api/auth/reset-password",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: "http://localhost:3000" },
+        body: JSON.stringify({
+          token: resetToken,
+          newPassword: "A-new-safe-password-456!",
+        }),
+      },
+    ));
+    expect(reset.status).toBe(200);
+    const reusedReset = await auth.handler(new Request(
+      "http://localhost:3000/api/auth/reset-password",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: "http://localhost:3000" },
+        body: JSON.stringify({
+          token: resetToken,
+          newPassword: "A-second-password-789!",
+        }),
+      },
+    ));
+    expect(reusedReset.status).toBeGreaterThanOrEqual(400);
+
+    const oldSession = await auth.handler(new Request(
+      "http://localhost:3000/api/auth/get-session",
+      { headers: { cookie } },
+    ));
+    expect(await oldSession.json()).toBeNull();
+
+    const oldPassword = await auth.handler(new Request(
+      "http://localhost:3000/api/auth/sign-in/email",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: "http://localhost:3000" },
+        body: JSON.stringify({ email: "alpha@example.com", password: "A-safe-test-password-123!" }),
+      },
+    ));
+    expect(oldPassword.status).toBeGreaterThanOrEqual(400);
+
+    const newPassword = await auth.handler(new Request(
+      "http://localhost:3000/api/auth/sign-in/email",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: "http://localhost:3000" },
+        body: JSON.stringify({ email: "alpha@example.com", password: "A-new-safe-password-456!" }),
+      },
+    ));
+    expect(newPassword.status).toBe(200);
+  });
+
   it("deletes the authenticated account and its sessions after password confirmation", async () => {
     const verification: string[] = [];
     const auth = await createAuth({ emailVerificationSink: ({ url }) => { verification.push(url); } });
@@ -205,6 +297,100 @@ describe("createPrivateAuth", () => {
     for (let index = 0; index < 11; index += 1) statuses.push((await attempt(index)).status);
     expect(statuses.at(-1)).toBe(429);
     expect(statuses.slice(0, 10)).not.toContain(429);
+  });
+
+  it("rejects cross-origin writes on Better Auth endpoints", async () => {
+    const auth = await createAuth({
+      allowedEmails: [],
+      rateLimit: { enabled: false },
+    });
+    const crossOrigin = (path: string, body: unknown) => auth.handler(new Request(
+      `http://localhost:3000/api/auth${path}`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: "https://attacker.example" },
+        body: JSON.stringify(body),
+      },
+    ));
+    await expect(crossOrigin("/sign-up/email", {
+      name: "Attacker",
+      email: "attacker@example.com",
+      password: "A-safe-test-password-123!",
+    })).resolves.toMatchObject({ status: 403 });
+    await expect(crossOrigin("/sign-in/email", {
+      email: "alpha@example.com",
+      password: "A-safe-test-password-123!",
+    })).resolves.toMatchObject({ status: 403 });
+    await expect(crossOrigin("/request-password-reset", {
+      email: "alpha@example.com",
+      redirectTo: "http://localhost:3000/reset-password",
+    })).resolves.toMatchObject({ status: 403 });
+    await expect(crossOrigin("/reset-password", {
+      token: "some-token",
+      newPassword: "A-safe-test-password-456!",
+    })).resolves.toMatchObject({ status: 403 });
+    await expect(crossOrigin("/sign-out", {})).resolves.toMatchObject({ status: 403 });
+  });
+
+  it("rejects expired password reset tokens and does not reveal account existence", async () => {
+    const verification: string[] = [];
+    const passwordReset: string[] = [];
+    const auth = await createAuth({
+      allowedEmails: [],
+      resetPasswordTokenExpiresIn: 0.05,
+      emailVerificationSink: ({ url }) => { verification.push(url); },
+      passwordResetSink: ({ url }) => { passwordReset.push(url); },
+    });
+    await auth.handler(new Request("http://localhost:3000/api/auth/sign-up/email", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://localhost:3000" },
+      body: JSON.stringify({
+        name: "Alpha",
+        email: "alpha@example.com",
+        password: "A-safe-test-password-123!",
+      }),
+    }));
+    await auth.handler(new Request(verification[0]!));
+    const unknown = await auth.handler(new Request(
+      "http://localhost:3000/api/auth/request-password-reset",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: "http://localhost:3000" },
+        body: JSON.stringify({
+          email: "missing@example.com",
+          redirectTo: "http://localhost:3000/reset-password",
+        }),
+      },
+    ));
+    expect(unknown.status).toBe(200);
+    expect(passwordReset).toHaveLength(0);
+    const requested = await auth.handler(new Request(
+      "http://localhost:3000/api/auth/request-password-reset",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: "http://localhost:3000" },
+        body: JSON.stringify({
+          email: "alpha@example.com",
+          redirectTo: "http://localhost:3000/reset-password",
+        }),
+      },
+    ));
+    expect(requested.status).toBe(200);
+    const token = new URL(passwordReset[0]!).pathname.split("/").at(-1);
+    expect(token).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    const expired = await auth.handler(new Request(
+      "http://localhost:3000/api/auth/reset-password",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: "http://localhost:3000" },
+        body: JSON.stringify({
+          token,
+          newPassword: "A-new-safe-password-456!",
+        }),
+      },
+    ));
+    expect(expired.status).toBeGreaterThanOrEqual(400);
   });
 
   it("rejects weak secrets and insecure non-local public origins", async () => {

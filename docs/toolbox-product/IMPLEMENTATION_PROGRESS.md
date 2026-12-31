@@ -451,9 +451,9 @@ pnpm --filter @flash/cloud-agent-service typecheck
 - **C1 云端 API**：
   - 抽出 `@flash/toolbox-compiler`（平台无关编译/策略/审核库），产品 Core 与云端服务共用，架构检查新增纯包约束。
   - `CloudPublisher` 在 Node 侧用 esbuild adapter 权威编译草稿：解析审核库并计算内容 Hash，失败不落 Release；`releases` 表按项目递增编号、`operation_id` 幂等、指纹冲突 `OPERATION_ID_REUSED`，事务内校验草稿/当前 Release CAS、Writer 租约与活动 Run，`NO_CHANGES` 拒绝无变化发布。
-  - BFF 新增 `POST /projects/:id/publish`、`GET /projects/:id/releases[/:releaseId]`、Release/Draft 文件下载、`GET /sessions/current`、`POST /drafts/compile`、AppData preview/production（get/list/set/remove，CAS + 幂等 + 配额）、`DELETE /api/cloud/account`（先置待删除阻止访问，再清理产品数据并删除认证账号，失败保留可重试状态），Worker 启动时 `reconcileInterruptedRuns` 将中断 Run/Submission 置 `needs_recovery`、清理孤儿沙盒尝试与过期租约。
+  - BFF 新增 `POST /projects/:id/publish`、`GET /projects/:id/releases[/:releaseId]`、Release/Draft 文件下载、`GET /sessions/current`、`GET /sessions/:sessionId/messages`（安全投影的聊天历史）、`GET /sessions/:sessionId/journal`（去除私有模型请求与推理载荷的执行时间线事件）、`POST /drafts/compile`、AppData preview/production（get/list/set/remove，CAS + 幂等 + 配额）、`DELETE /api/cloud/account`（先置待删除阻止访问，再清理产品数据并删除认证账号，失败保留可重试状态），Worker 启动时 `reconcileInterruptedRuns` 将中断 Run/Submission 置 `needs_recovery`、清理孤儿沙盒尝试与过期租约。
 - **C2/C3 前端与回归**：
-  - 编辑器复用 `GET /sessions/current`（提交时才懒建 Session，`SESSION_NOT_FOUND` 自动重建），进入即请求 `drafts/compile` 预览当前草稿，可填发布说明发布并跳转独立页；独立页按 Release 加载产物。
+  - 编辑器复用 `GET /sessions/current`（提交时才懒建 Session，`SESSION_NOT_FOUND` 自动重建），进入即请求 `drafts/compile` 预览当前草稿，可填发布说明发布并跳转独立页；独立页按 Release 加载产物；聊天区通过 Run 的 SSE observation 实时显示文本/思考摘要/工具参数，并在每个 `committed` 边界刷新 Session Journal 时间线，刷新后仍能恢复历史对话与工具执行细节。
   - 新增 `CloudAppFrame`：沙盒 iframe + CSP、静态资源 data URL 内联、`flash.data`（preview/production 隔离）、`flash.compute` 本地执行与能力白名单校验。
   - 删除针对本地模式的旧 Playwright 用例/配置，改写为真实云端栈用例：注册→邮箱验证（`CLOUD_VERIFICATION_OUTBOX`）→登录→种子草稿→预览→发布→生产运行与 AppData 隔离→账号删除；根 `verification/browser.spec.ts` 改为云端冒烟。
 - **C4 清理**：删除死编辑器组件与旧测试夹具/脚本，移除前端未使用依赖（dexie/comlink/esbuild-wasm/react-hook-form 等），`verification-provider.ts` 末步改为生成后直接收尾（云端不再有 `check_app`/`preview_app` 工具）。

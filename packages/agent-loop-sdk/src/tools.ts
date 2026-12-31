@@ -4,6 +4,19 @@ import type { PendingEvent } from './journal.js';
 import { raceSignal, timedSignal } from './lifecycle.js';
 import { IMAGE_LIMITS, normalizeImageArray } from './images.js';
 
+// These errors are thrown by tool pre-checks before any side effect is attempted.
+// Treat them as ordinary failed tool results instead of uncertain external effects.
+const DEFINITE_TOOL_FAILURE_CODES = new Set([
+  'REVISION_CONFLICT',
+  'EDIT_CONFLICT',
+  'INVALID_WORKSPACE_CHANGE',
+  'FILE_LIMIT',
+  'FILE_NOT_FOUND',
+  'FILE_NOT_TEXT',
+  'WORKSPACE_BLOB_MISSING',
+  'OPERATION_ID_REUSED',
+]);
+
 export interface ToolExecutionOptions {
   signal: AbortSignal;
   runId?: string;
@@ -96,9 +109,11 @@ export async function executeTools(calls: readonly ToolCall[], tools: readonly A
       result = await raceSignal(execution, timeout.signal);
       result = checkedResult(result);
     } catch (error) {
+      const failureCode = (error as { code?: unknown } | undefined)?.code;
+      const definiteFailure = typeof failureCode === 'string' && DEFINITE_TOOL_FAILURE_CODES.has(failureCode);
       result = {
         outcome: timeout.signal.aborted ? (tool.effect === 'read' ? 'cancelled' : 'unknown')
-          : tool.effect === 'read' ? 'failed' : 'unknown',
+          : tool.effect === 'read' || definiteFailure ? 'failed' : 'unknown',
         content: errorMessage(error),
         ...(timeout.signal.aborted ? { cleanup: 'incomplete' as const } : {})
       };

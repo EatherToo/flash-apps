@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Popover from "@radix-ui/react-popover";
 import { Command } from "cmdk";
-import { Check, ChevronDown, LogOut, Search, Trash2, UserRound } from "lucide-react";
-import { cloudApi, CloudApiError } from "../infrastructure/cloud-api";
+import { Check, ChevronDown, ChevronRight, LogOut, Search, X } from "lucide-react";
+import { cloudApi } from "../infrastructure/cloud-api";
 import type { CloudModel, CloudProject } from "../infrastructure/cloud-api";
 import { useCloudSession } from "./CloudSessionContext";
 
@@ -92,81 +92,43 @@ export function useCloudProjects() {
 export function CloudAccountButton() {
   const { user, signOut } = useCloudSession();
   const [open, setOpen] = useState(false);
-  const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [deletionOperationId, setDeletionOperationId] = useState<string | null>(null);
-
-  async function removeAccount() {
-    if (!password) {
-      setError("请输入密码确认删除账号。");
-      return;
-    }
-    setBusy(true);
-    setError("");
-    try {
-      const result = await cloudApi.deleteAccount(
-        password,
-        deletionOperationId ?? undefined,
-      );
-      setDeletionOperationId(result.deletion.operationId);
-      if (!result.deleted) {
-        setError(`删除尚未完成：${result.deletion.failure?.message ?? result.deletion.status}。可重试继续删除。`);
-        return;
-      }
-      setOpen(false);
-      setPassword("");
-      setDeletionOperationId(null);
-      await signOut();
-    } catch (caught) {
-      setError(caught instanceof CloudApiError ? caught.message : "删除账号失败，请稍后重试。");
-    } finally {
-      setBusy(false);
-    }
-  }
-
+  const email = user?.email ?? "云端账号";
+  const initial = (email.trim()[0] ?? "云").toUpperCase();
   return (
-    <Dialog.Root open={open} onOpenChange={value => { setOpen(value); if (!value) { setPassword(""); setError(""); setDeletionOperationId(null); } }}>
+    <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger asChild>
-        <button type="button" className="profile-button" aria-label="账号设置">
-          <UserRound size={15} />
-          <span className="profile-name" title={user?.email}>{user?.email ?? "云端账号"}<small>云端空间</small></span>
+        <button type="button" className="cloud-account-trigger" aria-label="账号设置">
+          <span className="cloud-account-avatar" aria-hidden="true">{initial}</span>
+          <span className="cloud-account-text">
+            <span className="cloud-account-email" title={email}>{email}</span>
+            <span className="cloud-account-role">云端空间</span>
+          </span>
+          <ChevronRight className="cloud-account-chevron" size={15} aria-hidden="true" />
         </button>
       </Dialog.Trigger>
       <Dialog.Portal>
-        <Dialog.Overlay className="dialog-overlay" />
-        <Dialog.Content className="account-dialog" aria-describedby={undefined}>
-          <Dialog.Title>账号设置</Dialog.Title>
-          <p className="account-email">{user?.email}</p>
-          <div className="account-actions">
-            <button type="button" className="button secondary" onClick={() => void signOut()}>
-              <LogOut size={15} />
-              退出登录
+        <Dialog.Overlay className="dialog-overlay cloud-account-overlay" />
+        <Dialog.Content className="cloud-account-dialog" aria-describedby={undefined}>
+          <Dialog.Close asChild>
+            <button type="button" className="icon-button cloud-account-close" aria-label="关闭账号设置">
+              <X size={16} aria-hidden="true" />
             </button>
+          </Dialog.Close>
+          <div className="cloud-account-dialog-head">
+            <span className="cloud-account-avatar cloud-account-avatar-large" aria-hidden="true">{initial}</span>
+            <div>
+              <Dialog.Title className="cloud-account-dialog-title">账号设置</Dialog.Title>
+              <p className="cloud-account-dialog-subtitle">管理你的云端账号</p>
+            </div>
           </div>
-          <section className="account-danger" aria-label="删除账号">
-            <h2>删除账号</h2>
-            <p>删除后，云端项目、草稿、已发布版本与应用数据都会被移除，且无法恢复。</p>
-            <label>
-              输入密码确认
-              <input
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                onChange={event => setPassword(event.target.value)}
-              />
-            </label>
-            {error && <p role="alert" className="inline-error">{error}</p>}
-            <button
-              type="button"
-              className="button danger"
-              disabled={busy}
-              onClick={() => void removeAccount()}
-            >
-              <Trash2 size={15} />
-              {busy ? "删除中…" : deletionOperationId ? "重试删除账号" : "永久删除账号"}
-            </button>
-          </section>
+          <div className="cloud-account-identity">
+            <span className="cloud-account-identity-label">邮箱</span>
+            <span className="cloud-account-identity-email">{email}</span>
+          </div>
+          <button type="button" className="cloud-account-signout" onClick={() => void signOut()}>
+            <LogOut size={15} aria-hidden="true" />
+            退出登录
+          </button>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

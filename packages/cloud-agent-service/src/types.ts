@@ -1,4 +1,4 @@
-import type { RunResult } from "@flash/agent-loop";
+import type { Message, RunResult } from "@flash/agent-loop";
 import type { AppManifest, LibraryLock } from "@flash/toolbox-contracts";
 
 export interface BlobRef {
@@ -138,6 +138,21 @@ export type CloudRunState =
   | "cancelled"
   | "failed"
   | "needs_recovery";
+
+export interface CloudSessionMessage {
+  id?: string;
+  role: "user" | "assistant";
+  content: Message["content"];
+}
+
+export interface CloudSessionJournalEvent {
+  sequence: number;
+  timestamp?: number;
+  sessionId?: string;
+  runId?: string;
+  type: string;
+  payload: unknown;
+}
 
 export interface CloudRun {
   id: string;

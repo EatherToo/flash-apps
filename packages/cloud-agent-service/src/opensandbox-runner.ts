@@ -467,7 +467,8 @@ function remoteSandbox(sandbox: Sandbox): RemoteSandbox {
         onStderr: message => options.onStderr(message.text),
       }, options.signal);
       return {
-        complete: result.complete !== undefined,
+        // An error event is also a terminal command result (for example a non-zero exit).
+        complete: result.complete !== undefined || result.error !== undefined,
         exitCode: result.exitCode ?? null,
       };
     },

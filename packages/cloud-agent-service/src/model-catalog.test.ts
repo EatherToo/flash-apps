@@ -54,6 +54,27 @@ describe("cloud model catalog", () => {
     expect(catalog.resolve("unknown")).toBeUndefined();
   });
 
+  it("defaults the per-request output token limit and accepts a configured limit", () => {
+    const base = {
+      defaultModelId: "a",
+      maxCostUsd: 1,
+      maxSteps: 8,
+      maxTotalTokens: 10_000,
+      models: [{
+        id: "a",
+        displayName: "A",
+        provider: "openai-responses" as const,
+        modelId: "m",
+        endpoint: "https://api.example.com/v1",
+        apiKey: "key",
+        capabilities: { tools: true, images: false },
+        pricing: { inputUsdPerMillion: 1, outputUsdPerMillion: 1 },
+      }],
+    };
+    expect(createModelCatalog(base).maxOutputTokens).toBe(8192);
+    expect(createModelCatalog({ ...base, maxOutputTokens: 16_384 }).maxOutputTokens).toBe(16_384);
+  });
+
   it("rejects insecure endpoints, duplicate IDs and invalid pricing", () => {
     expect(() => createModelCatalog({
       defaultModelId: "a",

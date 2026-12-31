@@ -64,6 +64,47 @@ describe("CloudAgentRuntime", () => {
     await expect(store.getOwnedRun("user-b", accepted.runId)).resolves.toBeNull();
   });
 
+  it("gives the model the Flash Apps project contract system prompt", async () => {
+    const model = createScriptedModel([textResponse("done")]);
+    runtime = new CloudAgentRuntime({
+      store,
+      journalPath: join(directory, "sessions.sqlite"),
+      catalog: testCatalog(model, { maxModelCalls: 2, maxTotalTokens: 100_000 }),
+    });
+    const project = await store.createProject({ ownerUserId: "user-a", name: "Alpha" });
+    const sessionId = await runtime.createSession({ userId: "user-a", projectId: project.id });
+    await (await runtime.submit({
+      userId: "user-a",
+      projectId: project.id,
+      sessionId,
+      clientRequestId: "request-system-prompt",
+      text: "Build an app",
+      modelId: "scripted",
+    })).completion;
+    expect(model.requests[0]?.messages[0]).toMatchObject({ role: "system" });
+    expect(String(model.requests[0]?.messages[0]?.content)).toContain("app.manifest.json");
+  });
+
+  it("applies the catalog output token limit to model requests", async () => {
+    const model = createScriptedModel([textResponse("done")]);
+    runtime = new CloudAgentRuntime({
+      store,
+      journalPath: join(directory, "sessions.sqlite"),
+      catalog: { ...testCatalog(model, { maxModelCalls: 2, maxTotalTokens: 100_000 }), maxOutputTokens: 16_384 },
+    });
+    const project = await store.createProject({ ownerUserId: "user-a", name: "Alpha" });
+    const sessionId = await runtime.createSession({ userId: "user-a", projectId: project.id });
+    await (await runtime.submit({
+      userId: "user-a",
+      projectId: project.id,
+      sessionId,
+      clientRequestId: "request-output-limit",
+      text: "Say hello",
+      modelId: "scripted",
+    })).completion;
+    expect(model.requests[0]?.maxOutputTokens).toBe(16_384);
+  });
+
   it("returns the original accepted Run when the same submission is retried", async () => {
     runtime = new CloudAgentRuntime({
       store,
@@ -107,7 +148,7 @@ describe("CloudAgentRuntime", () => {
     const model = createScriptedModel([
       toolResponse("run_command", { operation: "test" }),
       toolResponse("write_files", {
-        expectedRevision: sourceRevision,
+        expectedRevision: "rev-0",
         files: [{ path: "index.html", content: "<h1>Tested</h1>" }],
       }),
       textResponse("Tests passed"),
@@ -154,6 +195,98 @@ describe("CloudAgentRuntime", () => {
       userId: "user-a",
       submissionId: accepted.submissionId,
     })).resolves.toMatchObject([{ state: "applied", changes: [{ path: "index.html" }] }]);
+  });
+
+  it("projects a Run with unknown tool outcomes as needs_recovery instead of settled", async () => {
+    const blobs = new LocalBlobStore(join(directory, "blobs"), { maxBlobBytes: 1024 * 1024 });
+    const remote = new FakeRemoteSandbox();
+    remote.runCommand = async () => { throw new Error("sandbox command connection lost"); };
+    const controlPlane: OpenSandboxControlPlane = {
+      async create(options) {
+        remote.metadata = options.metadata;
+        return remote;
+      },
+      async findByAttemptId() { return []; },
+      async close() {},
+    };
+    const sandboxRunner = new OpenSandboxRunner(store, controlPlane, openSandboxConfig);
+    const model = createScriptedModel([
+      toolResponse("run_command", { operation: "check" }),
+      textResponse("recovered"),
+    ]);
+    runtime = new CloudAgentRuntime({
+      store,
+      blobs,
+      sandboxRunner,
+      journalPath: join(directory, "sessions.sqlite"),
+      catalog: testCatalog(model, { maxModelCalls: 3, maxTotalTokens: 50_000 }),
+    });
+    const project = await store.createProject({ ownerUserId: "user-a", name: "Alpha" });
+    const sessionId = await runtime.createSession({ userId: "user-a", projectId: project.id });
+    const accepted = await runtime.submit({
+      userId: "user-a",
+      projectId: project.id,
+      sessionId,
+      clientRequestId: "request-recovery",
+      text: "Run the check",
+      modelId: "scripted",
+    });
+    const result = await accepted.completion;
+    expect(result.reason).toBe("recovery_required");
+    expect(result.unresolvedInvocations).toHaveLength(1);
+    await expect(store.getOwnedRun("user-a", accepted.runId)).resolves.toMatchObject({
+      state: "needs_recovery",
+    });
+    const reconciled = await runtime.reconcileRun({
+      userId: "user-a",
+      runId: accepted.runId,
+      action: "discard",
+    });
+    expect(reconciled.state).toBe("cancelled");
+    const next = await runtime.submit({
+      userId: "user-a",
+      projectId: project.id,
+      sessionId,
+      clientRequestId: "request-recovery-2",
+      text: "Continue after reconciliation",
+      modelId: "scripted",
+    });
+    await expect(next.completion).resolves.toMatchObject({ status: "completed" });
+  });
+
+  it("returns a failed write tool result for a stale expected revision without stopping for recovery", async () => {
+    const blobs = new LocalBlobStore(join(directory, "blobs"), { maxBlobBytes: 1024 * 1024 });
+    const remote = new FakeRemoteSandbox();
+    const controlPlane: OpenSandboxControlPlane = {
+      async create(options) { remote.metadata = options.metadata; return remote; },
+      async findByAttemptId() { return []; },
+      async close() {},
+    };
+    const sandboxRunner = new OpenSandboxRunner(store, controlPlane, openSandboxConfig);
+    const model = createScriptedModel([
+      toolResponse("write_files", { expectedRevision: "stale-revision", files: [{ path: "index.html", content: "<h1>stale</h1>" }] }),
+      textResponse("done"),
+    ]);
+    runtime = new CloudAgentRuntime({
+      store,
+      blobs,
+      sandboxRunner,
+      journalPath: join(directory, "sessions.sqlite"),
+      catalog: testCatalog(model, { maxModelCalls: 3, maxTotalTokens: 50_000 }),
+    });
+    const project = await store.createProject({ ownerUserId: "user-a", name: "Alpha" });
+    const sessionId = await runtime.createSession({ userId: "user-a", projectId: project.id });
+    const accepted = await runtime.submit({
+      userId: "user-a",
+      projectId: project.id,
+      sessionId,
+      clientRequestId: "request-stale-revision",
+      text: "Write the page",
+      modelId: "scripted",
+    });
+    const result = await accepted.completion;
+    expect(result).toMatchObject({ status: "completed", reason: "model_stop" });
+    await expect(store.getOwnedRun("user-a", accepted.runId)).resolves.toMatchObject({ state: "settled" });
   });
 
   it("rejects image input for a text-only model without leaving a submission or writer lease behind", async () => {
@@ -209,7 +342,7 @@ describe("CloudAgentRuntime", () => {
         defaultModelId: "slow",
         maxCostUsd: 10,
         maxSteps: 2,
-        maxTotalTokens: 1000,
+        maxTotalTokens: 100_000,
         models: [
           catalogEntry("slow", slow.adapter),
           catalogEntry("fast", fast),
@@ -269,7 +402,7 @@ describe("CloudAgentRuntime", () => {
       defaultModelId: "alpha",
       maxCostUsd: 10,
       maxSteps: 2,
-      maxTotalTokens: 1000,
+      maxTotalTokens: 100_000,
       models: [
         catalogEntry("alpha", alpha),
         catalogEntry("beta", beta),
@@ -339,7 +472,7 @@ describe("CloudAgentRuntime", () => {
       });
       const model = createScriptedModel([
         toolResponse("write_files", {
-          expectedRevision: sourceRevision,
+          expectedRevision: "rev-0",
           files: [{ path: "package.json", content: packageJson }],
         }),
         toolResponse("run_command", { operation: "test" }),
@@ -383,6 +516,89 @@ describe("CloudAgentRuntime", () => {
     },
     120_000,
   );
+  it("returns persisted chat messages for an owned Session without leaking internal fields or other users", async () => {
+    runtime = new CloudAgentRuntime({
+      store,
+      journalPath: join(directory, "sessions.sqlite"),
+      catalog: testCatalog(createScriptedModel([textResponse("hello there")]), {
+        maxModelCalls: 2,
+        maxTotalTokens: 100_000,
+      }),
+    });
+    const project = await store.createProject({ ownerUserId: "user-a", name: "Alpha" });
+    const sessionId = await runtime.createSession({ userId: "user-a", projectId: project.id });
+    await (await runtime.submit({
+      userId: "user-a",
+      projectId: project.id,
+      sessionId,
+      clientRequestId: "request-messages",
+      text: "Say hello",
+      modelId: "scripted",
+    })).completion;
+
+    const messages = await runtime.sessionMessages({
+      userId: "user-a",
+      projectId: project.id,
+      sessionId,
+    });
+    expect(messages.map(({ role, content }) => ({ role, content }))).toEqual([
+      { role: "user", content: "Say hello" },
+      { role: "assistant", content: "hello there" },
+    ]);
+    for (const message of messages) {
+      expect(message).not.toHaveProperty("native");
+      expect(message).not.toHaveProperty("toolCalls");
+    }
+    await expect(runtime.sessionMessages({
+      userId: "user-b",
+      projectId: project.id,
+      sessionId,
+    })).rejects.toMatchObject({ code: "SESSION_NOT_FOUND" });
+  });
+
+  it("returns a display-safe Session journal for execution details", async () => {
+    runtime = new CloudAgentRuntime({
+      store,
+      journalPath: join(directory, "sessions.sqlite"),
+      catalog: testCatalog(createScriptedModel([textResponse("hello there")]), {
+        maxModelCalls: 2,
+        maxTotalTokens: 100_000,
+      }),
+    });
+    const project = await store.createProject({ ownerUserId: "user-a", name: "Alpha" });
+    const sessionId = await runtime.createSession({ userId: "user-a", projectId: project.id });
+    await (await runtime.submit({
+      userId: "user-a",
+      projectId: project.id,
+      sessionId,
+      clientRequestId: "request-journal",
+      text: "Say hello",
+      modelId: "scripted",
+    })).completion;
+
+    const events = await runtime.sessionJournal({
+      userId: "user-a",
+      projectId: project.id,
+      sessionId,
+    });
+    expect(events.map(event => event.type)).toEqual(expect.arrayContaining([
+      "attempt.started",
+      "message.committed",
+      "run.settled",
+    ]));
+    const attempt = events.find(event => event.type === "attempt.started");
+    expect(attempt?.payload).toEqual({ model: "scripted" });
+    const assistant = events
+      .filter(event => event.type === "message.committed")
+      .map(event => (event.payload as { message?: { role?: string } }).message)
+      .find(message => message?.role === "assistant");
+    expect(assistant).toMatchObject({ role: "assistant", content: "hello there" });
+    await expect(runtime.sessionJournal({
+      userId: "user-b",
+      projectId: project.id,
+      sessionId,
+    })).rejects.toMatchObject({ code: "SESSION_NOT_FOUND" });
+  });
 });
 
 function testCatalog(model: import("@flash/agent-loop").ModelAdapter, limits: { maxModelCalls: number; maxTotalTokens: number }) {

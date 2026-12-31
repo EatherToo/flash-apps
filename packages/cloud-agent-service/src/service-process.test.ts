@@ -47,6 +47,14 @@ describe("Cloud service process composition", () => {
     });
     expect(unauthenticated.statusCode).toBe(401);
 
+    const crossOriginSignIn = await service.server.inject({
+      method: "POST",
+      url: "/api/auth/sign-in/email",
+      headers: { origin: "https://attacker.example", "content-type": "application/json" },
+      payload: { email: "alpha@example.com", password: "A-safe-test-password-123!" },
+    });
+    expect(crossOriginSignIn.statusCode).toBe(403);
+
     await expect(access(join(directory, "auth.sqlite"))).resolves.toBeUndefined();
     await expect(access(join(directory, "product.sqlite"))).resolves.toBeUndefined();
     await service.close();
@@ -154,6 +162,13 @@ describe("Cloud service process composition", () => {
       headers: authHeaders,
     });
     expect(blocked.statusCode).toBe(401);
+    const signInWhileBlocked = await service.server.inject({
+      method: "POST",
+      url: "/api/auth/sign-in/email",
+      headers: { origin, "content-type": "application/json" },
+      payload: { email: "public@example.com", password: "A-safe-test-password-123!" },
+    });
+    expect(signInWhileBlocked.statusCode).toBeGreaterThanOrEqual(400);
 
     const status = await service.server.inject({
       method: "GET",

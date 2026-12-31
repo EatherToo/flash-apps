@@ -9,7 +9,7 @@ import "./product.css";
 import { initializeOfflineController } from "./platform/offline-controller";
 import { initializeInstallController } from "./platform/install-controller";
 import { CloudSessionProvider, RequireCloudAuth } from "./cloud/CloudSessionContext";
-import { LoginPage, SignUpPage, VerifyEmailPage } from "./cloud/AuthPages";
+import { ForgotPasswordPage, LoginPage, ResetPasswordPage, SignUpPage, VerifyEmailPage } from "./cloud/AuthPages";
 import { CloudLibraryPage, CloudCreatePage } from "./cloud/CloudPages";
 initializeOfflineController();
 initializeInstallController();
@@ -50,6 +50,16 @@ const router = createBrowserRouter([
   {
     path: "/signup",
     element: <SignUpPage />,
+    errorElement: <ErrorPage />,
+  },
+  {
+    path: "/forgot-password",
+    element: <ForgotPasswordPage />,
+    errorElement: <ErrorPage />,
+  },
+  {
+    path: "/reset-password",
+    element: <ResetPasswordPage />,
     errorElement: <ErrorPage />,
   },
   {

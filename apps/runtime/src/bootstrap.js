@@ -164,6 +164,7 @@
       new Blob([replace(payload.javascript)], { type: "text/javascript" }),
     );
     const script = document.createElement("script");
+    script.type = "module";
     script.src = scriptUrl;
     script.onload = () => emit("runtime.loaded", null);
     script.onerror = () =>

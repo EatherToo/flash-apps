@@ -50,7 +50,7 @@ interface AppManifest {
 
 运行壳位于独立 origin，建议不同站点；不设置认证 Cookie，不提供平台 API。
 
-首版 iframe 使用 `sandbox="allow-scripts"`，不启用 `allow-same-origin`、top-navigation、popups、forms 或 downloads。文件下载通过平台代理完成。
+首版 iframe 使用 `sandbox="allow-scripts allow-forms"`，不启用 `allow-same-origin`、top-navigation、popups 或 downloads。`allow-forms` 仅让页面内表单的 submit 事件可触发（应用常用 `<form>` 处理回车提交），实际提交仍被 CSP `form-action 'none'` 阻止；文件下载通过平台代理完成。
 
 运行域由响应头设置基础 CSP；受信 bootstrap 先握手，再把已验证资源载入当前隔离文档。静态部署使用构建时确定的 bootstrap 脚本 hash，不依赖服务端按请求生成 nonce。策略需覆盖所有资源类型，起点如下：
 

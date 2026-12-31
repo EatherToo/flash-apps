@@ -63,6 +63,12 @@ describe("createBffServer", () => {
       return project;
     });
     const createSession = vi.fn(async () => "session-a");
+    const sessionMessages = vi.fn(async () => [
+      { id: "message-1", role: "user" as const, content: "Build a page" },
+    ]);
+    const sessionJournal = vi.fn(async () => [
+      { sequence: 1, type: "run.started", payload: {} },
+    ]);
     const submitRun = vi.fn(async () => ({
       runId: run.id,
       submissionId: run.submissionId,
@@ -150,6 +156,8 @@ describe("createBffServer", () => {
       createProject,
       getProject,
       createSession,
+      sessionMessages,
+      sessionJournal,
       submitRun,
       getRun,
       cancelRun,
@@ -181,6 +189,8 @@ describe("createBffServer", () => {
       createProject,
       getProject,
       createSession,
+      sessionMessages,
+      sessionJournal,
       submitRun,
       getRun,
       cancelRun,
@@ -297,6 +307,42 @@ describe("createBffServer", () => {
       clientRequestId: "request-1",
       text: "Build a page",
       modelId: "scripted",
+    });
+  });
+
+  it("returns persisted Session messages for the verified project owner", async () => {
+    const { server, sessionMessages } = await createServer({ authenticated: true });
+    const response = await server.inject({
+      method: "GET",
+      url: "/api/cloud/projects/project-a/sessions/session-a/messages",
+      headers: { cookie: "session=valid" },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      messages: [{ id: "message-1", role: "user", content: "Build a page" }],
+    });
+    expect(sessionMessages).toHaveBeenCalledWith({
+      userId: "user-a",
+      projectId: "project-a",
+      sessionId: "session-a",
+    });
+  });
+
+  it("returns the compacted Session journal for the verified project owner", async () => {
+    const { server, sessionJournal } = await createServer({ authenticated: true });
+    const response = await server.inject({
+      method: "GET",
+      url: "/api/cloud/projects/project-a/sessions/session-a/journal",
+      headers: { cookie: "session=valid" },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      events: [{ sequence: 1, type: "run.started", payload: {} }],
+    });
+    expect(sessionJournal).toHaveBeenCalledWith({
+      userId: "user-a",
+      projectId: "project-a",
+      sessionId: "session-a",
     });
   });
 

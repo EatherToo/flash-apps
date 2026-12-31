@@ -58,7 +58,11 @@ function AuthForm({ mode }: { mode: "login" | "signup" }) {
         <button className="button primary" type="submit" disabled={busy}>{busy ? "请稍候…" : mode === "signup" ? "注册" : "登录"}</button>
       </form>
       {error && <p role="alert" className="inline-error">{error}</p>}
-      <p>{mode === "signup" ? <Link to="/login">已有账号？登录</Link> : <Link to="/signup">没有账号？注册</Link>}</p>
+      <p>
+        {mode === "signup"
+          ? <Link to="/login">已有账号？登录</Link>
+          : <><Link to="/signup">没有账号？注册</Link><br /><Link to="/forgot-password">忘记密码？</Link></>}
+      </p>
     </main>
   );
 }
@@ -69,6 +73,91 @@ export function LoginPage() {
 
 export function SignUpPage() {
   return <AuthForm mode="signup" />;
+}
+
+export function ForgotPasswordPage() {
+  const [email, setEmail] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setMessage("");
+    try {
+      await cloudApi.requestPasswordReset({
+        email: email.trim(),
+        redirectTo: `${location.origin}/reset-password`,
+      });
+      setMessage("如果该邮箱已注册，请查收密码重置链接。");
+    } catch (caught) {
+      setMessage(caught instanceof CloudApiError
+        ? (caught.status === 429 ? "请求过于频繁，请稍后再试。" : caught.message)
+        : "无法发送重置邮件，请稍后重试。");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="empty-state">
+      <h1>重置云端密码</h1>
+      <form onSubmit={submit} style={{ display: "grid", gap: 12, maxWidth: 340, margin: "24px auto" }}>
+        <label>邮箱<input type="email" required value={email} onChange={event => setEmail(event.target.value)} autoComplete="email" /></label>
+        <button className="button primary" type="submit" disabled={busy}>{busy ? "请稍候…" : "发送重置链接"}</button>
+      </form>
+      {message && <p role="status">{message}</p>}
+      <p><Link to="/login">返回登录</Link></p>
+    </main>
+  );
+}
+
+export function ResetPasswordPage() {
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const navigate = useNavigate();
+  const token = new URLSearchParams(location.search).get("token") ?? "";
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (password !== confirmPassword) {
+      setMessage("两次输入的密码不一致。");
+      return;
+    }
+    if (!token) {
+      setMessage("重置链接无效或已过期，请重新申请。");
+      return;
+    }
+    setBusy(true);
+    setMessage("");
+    try {
+      await cloudApi.resetPassword({ token, newPassword: password });
+      navigate("/login", { replace: true });
+    } catch (caught) {
+      setMessage(caught instanceof CloudApiError && caught.code === "ORIGIN_FORBIDDEN"
+        ? caught.message
+        : caught instanceof CloudApiError
+          ? "重置链接无效、已过期或已使用，请重新申请。"
+          : "重置密码失败，请稍后重试。");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="empty-state">
+      <h1>设置新密码</h1>
+      <form onSubmit={submit} style={{ display: "grid", gap: 12, maxWidth: 340, margin: "24px auto" }}>
+        <label>新密码<input type="password" required minLength={8} value={password} onChange={event => setPassword(event.target.value)} autoComplete="new-password" /></label>
+        <label>确认新密码<input type="password" required minLength={8} value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} autoComplete="new-password" /></label>
+        <button className="button primary" type="submit" disabled={busy}>{busy ? "请稍候…" : "重置密码"}</button>
+      </form>
+      {message && <p role="alert" className="inline-error">{message}</p>}
+      <p><Link to="/forgot-password">重新申请重置链接</Link></p>
+    </main>
+  );
 }
 
 export function VerifyEmailPage() {

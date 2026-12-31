@@ -42,6 +42,7 @@ export interface CloudModelCatalog {
   readonly maxCostUsd: number;
   readonly maxSteps: number;
   readonly maxTotalTokens: number;
+  readonly maxOutputTokens: number;
   readonly models: readonly CloudModelConfigEntry[];
   resolve(id: string): CloudModelConfigEntry | undefined;
   adapterFor(id: string): ModelAdapter;
@@ -52,6 +53,7 @@ export function createModelCatalog(input: {
   maxCostUsd: number;
   maxSteps: number;
   maxTotalTokens: number;
+  maxOutputTokens?: number;
   models: readonly CloudModelConfigEntry[];
 }): CloudModelCatalog {
   if (!input.defaultModelId || input.defaultModelId.length > 200)
@@ -62,6 +64,9 @@ export function createModelCatalog(input: {
     throw new CloudModelConfigurationError("Run step limit must be a positive integer");
   if (!Number.isSafeInteger(input.maxTotalTokens) || input.maxTotalTokens < 1)
     throw new CloudModelConfigurationError("Run token limit must be a positive integer");
+  const maxOutputTokens = input.maxOutputTokens ?? 8192;
+  if (!Number.isSafeInteger(maxOutputTokens) || maxOutputTokens < 1 || maxOutputTokens > 1_000_000)
+    throw new CloudModelConfigurationError("Run output token limit must be a positive integer");
   if (input.models.length === 0)
     throw new CloudModelConfigurationError("At least one model must be configured");
   const ids = new Set<string>();
@@ -95,6 +100,7 @@ export function createModelCatalog(input: {
   const models = [...input.models];
   return {
     ...input,
+    maxOutputTokens,
     models,
     resolve(id) {
       return models.find(entry => entry.id === id);
@@ -151,6 +157,7 @@ export function readCloudModelCatalog(
     maxCostUsd: positiveNumber(readNumber(record.maxCostUsd, 1), "Run cost limit"),
     maxSteps: positiveInteger(readNumber(record.maxSteps, 12), "Run step limit"),
     maxTotalTokens: positiveInteger(readNumber(record.maxTotalTokens, 50_000), "Run token limit"),
+    maxOutputTokens: positiveInteger(readNumber(record.maxOutputTokens, 8192), "Run output token limit"),
     models: record.models.map(entry => parseEntry(entry, env)),
   });
 }
@@ -202,7 +209,7 @@ function positiveNumber(value: number, name: string): number {
 }
 
 function positiveInteger(value: number, name: string): number {
-  if (!Number.isSafeInteger(value) || value < 1 || value > 1_000_000)
+  if (!Number.isSafeInteger(value) || value < 1 || value > 100_000_000)
     throw new CloudModelConfigurationError(`Cloud ${name} must be a positive integer`);
   return value;
 }

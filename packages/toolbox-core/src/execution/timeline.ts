@@ -154,6 +154,9 @@ export function projectExecutionTimeline(
           typeof result.reason === "string"
             ? result.reason
             : String(payload.reason ?? "interrupted"),
+        ...(typeof result.error === "string" && result.error.trim()
+          ? { error: String(displayValue(result.error)) }
+          : {}),
         ...(runModels.has(runId) ? { model: runModels.get(runId)! } : {}),
         ...(typeof usage.attempts === "number" &&
         typeof usage.inputTokensKnown === "number" &&

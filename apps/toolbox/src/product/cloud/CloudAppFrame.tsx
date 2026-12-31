@@ -233,7 +233,7 @@ function injectDocument(
   const headInjection =
     `<meta http-equiv="Content-Security-Policy" content="${csp}"><style>${escapeStyle(css)}</style>`;
   const bodyInjection =
-    `<script>${escapeScript(BRIDGE_SCRIPT(computeModules, capabilities))}</script><script>${escapeScript(javascript)}</script>`;
+    `<script>${escapeScript(BRIDGE_SCRIPT(computeModules, capabilities))}</script><script type="module">${escapeScript(javascript)}</script>`;
   let document = html;
   if (/<\/head>/i.test(document)) document = document.replace(/<\/head>/i, `${headInjection}</head>`);
   else document = `${headInjection}${document}`;
@@ -425,7 +425,7 @@ export function CloudAppFrame({
       ref={iframeRef}
       className="cloud-app-frame"
       title={title ?? "应用预览"}
-      sandbox="allow-scripts"
+      sandbox="allow-scripts allow-forms"
       srcDoc={sourceDocument}
     />
   );

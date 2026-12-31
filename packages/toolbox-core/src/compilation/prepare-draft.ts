@@ -1,4 +1,4 @@
-import { invariant } from "@flash/toolbox-contracts";
+import { invariant, ProductError } from "@flash/toolbox-contracts";
 import type { ToolboxDatabase } from "../persistence/database";
 import type { EditorLease } from "../projects/editor-lease";
 import { readSnapshot, snapshotText } from "../projects/snapshots";
@@ -17,8 +17,18 @@ export async function prepareDraftArtifact(
   const texts = await snapshotText(snapshot),
     imports = new Set<string>();
   for (const [path, source] of Object.entries(texts))
-    if (/\.(m?js)$/.test(path))
-      for (const alias of inspectJavascript(source)) imports.add(alias);
+    if (/\.(m?js)$/.test(path)) {
+      let aliases: string[] = [];
+      try {
+        aliases = inspectJavascript(source);
+      } catch (error) {
+        // Files outside the compiled entry graph (for example local test fixtures) do not
+        // participate in the artifact and must not block preview compilation. The bundler
+        // still runs inspectJavascript on every module it actually reaches.
+        if (!(error instanceof ProductError)) throw error;
+      }
+      for (const alias of aliases) imports.add(alias);
+    }
   const approved = await approvedLibraries(),
     locks = [...snapshot.draft.dependencyLock];
   let changed = false;

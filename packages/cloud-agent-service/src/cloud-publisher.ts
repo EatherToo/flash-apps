@@ -94,7 +94,7 @@ export class CloudPublisher {
     if (!revisionFiles)
       throw new ProductStoreError("PUBLISH_STALE", "Draft revision does not exist");
     if (revisionFiles.length === 0)
-      throw new ProductError("VALIDATION_REQUIRED", "Draft has no files to publish");
+      throw new CloudPublishError("VALIDATION_REQUIRED", "Draft has no files to publish");
 
     const snapshot = await this.readSnapshot(input.projectId, revisionFiles);
     let compiled: Awaited<ReturnType<typeof compileArtifact>>;
@@ -151,7 +151,7 @@ export class CloudPublisher {
     if (!revisionFiles)
       throw new ProductStoreError("PROJECT_NOT_FOUND", "Draft revision does not exist");
     if (revisionFiles.length === 0)
-      throw new ProductError("VALIDATION_REQUIRED", "Draft has no files to compile");
+      throw new CloudPublishError("VALIDATION_REQUIRED", "Draft has no files to compile");
     const snapshot = await this.readSnapshot(input.projectId, revisionFiles);
     let compiled: Awaited<ReturnType<typeof compileArtifact>>;
     try {
@@ -195,14 +195,23 @@ export class CloudPublisher {
     for (const file of revisionFiles) {
       const saved = await this.options.blobs.get(file.blob);
       if (!saved)
-        throw new ProductError("BLOB_MISSING", `文件内容缺失：${file.path}`);
+        throw new CloudPublishError("BLOB_MISSING", `文件内容缺失：${file.path}`);
       if (/\.(?:m?js)$/.test(file.path)) {
         const text = new TextDecoder("utf-8", { fatal: true }).decode(saved.bytes);
-        for (const alias of inspectJavascript(text)) {
+        let aliases: string[] = [];
+        try {
+          aliases = inspectJavascript(text);
+        } catch (error) {
+          // Files outside the compiled entry graph (for example local test fixtures) do not
+          // participate in the artifact and must not block preview compilation. The bundler
+          // still runs inspectJavascript on every module it actually reaches.
+          if (!(error instanceof ProductError)) throw error;
+        }
+        for (const alias of aliases) {
           if (locks.has(alias)) continue;
           const library = approved.find((candidate) => candidate.alias === alias);
           if (!library)
-            throw new ProductError("LIBRARY_DENIED", `审核目录中没有 ${alias}。`);
+            throw new CloudPublishError("LIBRARY_DENIED", `审核目录中没有 ${alias}。`);
           locks.set(alias, {
             alias,
             packageName: library.packageName,

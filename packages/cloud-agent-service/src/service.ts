@@ -31,11 +31,14 @@ export async function createCloudService(options: CloudServiceOptions) {
   const dataDirectory = resolve(options.dataDirectory);
   await mkdir(dataDirectory, { recursive: true, mode: 0o700 });
   await chmod(dataDirectory, 0o700);
+  let worker: CloudWorkerClient | undefined;
   const authOptions: PrivateAuthOptions = {
     databasePath: join(dataDirectory, "auth.sqlite"),
     secret: options.authSecret,
     publicBaseUrl: options.publicBaseUrl,
     allowedEmails: options.allowedEmails,
+    isAccountBlocked: async (userId) =>
+      worker ? worker.isAccountBlocked({ userId }) : false,
     ...(options.emailVerificationSink === undefined ? {} : { emailVerificationSink: options.emailVerificationSink }),
     ...(options.passwordResetSink === undefined ? {} : { passwordResetSink: options.passwordResetSink }),
   };
@@ -43,7 +46,6 @@ export async function createCloudService(options: CloudServiceOptions) {
   const openSandboxConfig = readOpenSandboxConfig(process.env);
   const agentCatalog = catalog && openSandboxConfig ? catalog : null;
   const auth = await createPrivateAuth(authOptions);
-  let worker: CloudWorkerClient | undefined;
   try {
     const workerClient = await CloudWorkerClient.spawn({
       workerEntryPath: options.workerEntryPath ??

@@ -166,6 +166,16 @@ export interface BffProjectService {
     path: string;
   }): Promise<{ path: string; bytes: Uint8Array; contentType: string }>;
   currentSession?(input: { userId: string; projectId: string }): Promise<string | null>;
+  sessionMessages?(input: {
+    userId: string;
+    projectId: string;
+    sessionId: string;
+  }): Promise<readonly import("./types").CloudSessionMessage[]>;
+  sessionJournal?(input: {
+    userId: string;
+    projectId: string;
+    sessionId: string;
+  }): Promise<readonly import("./types").CloudSessionJournalEvent[]>;
   compileDraft?(input: {
     userId: string;
     projectId: string;
@@ -892,6 +902,76 @@ export function createBffServer(options: BffServerOptions): FastifyInstance {
       return sendServiceError(reply, error);
     }
   });
+
+  server.get<{ Params: { projectId: string; sessionId: string } }>(
+    "/api/cloud/projects/:projectId/sessions/:sessionId/messages",
+    {
+      schema: {
+        params: {
+          type: "object",
+          additionalProperties: false,
+          required: ["projectId", "sessionId"],
+          properties: {
+            projectId: { type: "string", minLength: 1, maxLength: 200 },
+            sessionId: { type: "string", minLength: 1, maxLength: 200 },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = await options.principalResolver.resolve(fromNodeHeaders(request.headers));
+      if (!principal)
+        return reply.code(401).send({ code: "AUTH_REQUIRED" });
+      if (!options.projects.sessionMessages)
+        return reply.code(503).send({ code: "AGENT_UNAVAILABLE" });
+      try {
+        return reply.send({
+          messages: await options.projects.sessionMessages({
+            userId: principal.userId,
+            projectId: request.params.projectId,
+            sessionId: request.params.sessionId,
+          }),
+        });
+      } catch (error) {
+        return sendServiceError(reply, error);
+      }
+    },
+  );
+
+  server.get<{ Params: { projectId: string; sessionId: string } }>(
+    "/api/cloud/projects/:projectId/sessions/:sessionId/journal",
+    {
+      schema: {
+        params: {
+          type: "object",
+          additionalProperties: false,
+          required: ["projectId", "sessionId"],
+          properties: {
+            projectId: { type: "string", minLength: 1, maxLength: 200 },
+            sessionId: { type: "string", minLength: 1, maxLength: 200 },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const principal = await options.principalResolver.resolve(fromNodeHeaders(request.headers));
+      if (!principal)
+        return reply.code(401).send({ code: "AUTH_REQUIRED" });
+      if (!options.projects.sessionJournal)
+        return reply.code(503).send({ code: "AGENT_UNAVAILABLE" });
+      try {
+        return reply.send({
+          events: await options.projects.sessionJournal({
+            userId: principal.userId,
+            projectId: request.params.projectId,
+            sessionId: request.params.sessionId,
+          }),
+        });
+      } catch (error) {
+        return sendServiceError(reply, error);
+      }
+    },
+  );
 
   server.post<{ Params: { projectId: string } }>("/api/cloud/projects/:projectId/preview", {
     schema: {

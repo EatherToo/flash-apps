@@ -15,6 +15,8 @@ export interface PrivateAuthOptions {
   allowedEmails: readonly string[];
   emailVerificationSink?: (input: { user: { id: string; email: string }; url: string }) => Promise<void> | void;
   passwordResetSink?: (input: { user: { id: string; email: string }; url: string }) => Promise<void> | void;
+  isAccountBlocked?: (userId: string) => Promise<boolean> | boolean;
+  resetPasswordTokenExpiresIn?: number;
   rateLimit?: {
     enabled?: boolean;
     window?: number;
@@ -77,9 +79,18 @@ export async function createPrivateAuth(options: PrivateAuthOptions) {
     "/reset-password": { windowMs: 60_000, max: 5 },
   };
   async function handler(request: Request): Promise<Response> {
+    const method = request.method.toUpperCase();
+    if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
+      if (request.headers.get("origin") !== publicUrl.origin) {
+        return new Response(JSON.stringify({ code: "ORIGIN_FORBIDDEN" }), {
+          status: 403,
+          headers: { "content-type": "application/json" },
+        });
+      }
+    }
     const path = new URL(request.url).pathname.replace(/^\/api\/auth/, "");
     const rule = emailRateRules[path];
-    if (rule && request.method === "POST") {
+    if (rule && method === "POST") {
       let email = "";
       try {
         const body = await request.clone().json() as { email?: unknown };
@@ -119,6 +130,8 @@ export async function createPrivateAuth(options: PrivateAuthOptions) {
         enabled: true,
         disableSignUp: false,
         requireEmailVerification: true,
+        revokeSessionsOnPasswordReset: true,
+        resetPasswordTokenExpiresIn: options.resetPasswordTokenExpiresIn ?? 60 * 60,
         async sendResetPassword({ user, url }) {
           await service.passwordResetSink?.({ user: { id: user.id, email: user.email }, url });
         },
@@ -150,6 +163,15 @@ export async function createPrivateAuth(options: PrivateAuthOptions) {
             async before(user) {
               if (allowedEmails.length === 0) return true;
               return allowedEmails.includes(String(user.email).trim().toLowerCase());
+            },
+          },
+        },
+        session: {
+          create: {
+            async before(session) {
+              if (options.isAccountBlocked && await options.isAccountBlocked(String(session.userId)))
+                return false;
+              return true;
             },
           },
         },

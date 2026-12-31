@@ -71,6 +71,50 @@ it("uses a plain fallback label for unknown or prototype-like tool names", () =>
     expect(projectToolActivity(events)[0]!.label).toBe("执行应用工具");
   }
 });
+
+it("labels cloud command operations by their approved operation kind", () => {
+  const events = history([
+    {
+      type: "message.committed",
+      runId: "run",
+      payload: {
+        message: {
+          role: "assistant",
+          content: "",
+          toolCalls: [
+            {
+              id: "call-check",
+              name: "run_command",
+              arguments: { status: "valid", value: { operation: "check" } },
+            },
+            {
+              id: "call-build",
+              name: "run_command",
+              arguments: { status: "valid", value: { operation: "build" } },
+            },
+            {
+              id: "call-test",
+              name: "run_command",
+              arguments: { status: "valid", value: { operation: "test" } },
+            },
+            {
+              id: "call-unknown",
+              name: "run_command",
+              arguments: { status: "valid", value: { operation: "shell" } },
+            },
+          ],
+        },
+      },
+    },
+  ]);
+  expect(projectToolActivity(events).map(entry => entry.label)).toEqual([
+    "运行项目检查",
+    "运行项目构建",
+    "运行项目测试",
+    "运行项目命令",
+  ]);
+});
+
 it("projects committed success and failure using actual SDK journal events without exposing inputs or results", async () => {
   const journal = createMemoryJournal();
   const model = createScriptedModel([

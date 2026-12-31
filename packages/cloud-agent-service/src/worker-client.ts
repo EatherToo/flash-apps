@@ -528,6 +528,71 @@ export class CloudWorkerClient {
     return sessionId;
   }
 
+  async sessionMessages(input: {
+    userId: string;
+    projectId: string;
+    sessionId: string;
+  }): Promise<readonly import("./types").CloudSessionMessage[]> {
+    const response = await this.request({
+      version: 1,
+      type: "request",
+      id: newWorkerRequestId(),
+      method: "session.messages",
+      payload: input,
+    });
+    if (!response.ok)
+      throw new CloudWorkerError(response.error.code, response.error.message);
+    const messages = response.payload.messages;
+    if (!Array.isArray(messages))
+      throw new WorkerProtocolError("WORKER_PROTOCOL_INVALID", "Worker returned an invalid Session message list");
+    return messages.map((value) => {
+      if (!value || typeof value !== "object" || Array.isArray(value))
+        throw new WorkerProtocolError("WORKER_PROTOCOL_INVALID", "Worker returned an invalid Session message");
+      const message = value as { id?: unknown; role?: unknown; content?: unknown };
+      if (message.role !== "user" && message.role !== "assistant")
+        throw new WorkerProtocolError("WORKER_PROTOCOL_INVALID", "Worker returned an invalid Session message role");
+      return {
+        ...(typeof message.id === "string" ? { id: message.id } : {}),
+        role: message.role,
+        content: message.content as import("./types").CloudSessionMessage["content"],
+      };
+    });
+  }
+
+  async sessionJournal(input: {
+    userId: string;
+    projectId: string;
+    sessionId: string;
+  }): Promise<readonly import("./types").CloudSessionJournalEvent[]> {
+    const response = await this.request({
+      version: 1,
+      type: "request",
+      id: newWorkerRequestId(),
+      method: "session.journal",
+      payload: input,
+    });
+    if (!response.ok)
+      throw new CloudWorkerError(response.error.code, response.error.message);
+    const events = response.payload.events;
+    if (!Array.isArray(events))
+      throw new WorkerProtocolError("WORKER_PROTOCOL_INVALID", "Worker returned an invalid Session journal");
+    return events.map((value) => {
+      if (!value || typeof value !== "object" || Array.isArray(value))
+        throw new WorkerProtocolError("WORKER_PROTOCOL_INVALID", "Worker returned an invalid Session journal event");
+      const event = value as { sequence?: unknown; type?: unknown; payload?: unknown; timestamp?: unknown; runId?: unknown; sessionId?: unknown };
+      if (typeof event.sequence !== "number" || typeof event.type !== "string")
+        throw new WorkerProtocolError("WORKER_PROTOCOL_INVALID", "Worker returned an invalid Session journal event");
+      return {
+        sequence: event.sequence,
+        type: event.type,
+        payload: event.payload,
+        ...(typeof event.timestamp === "number" ? { timestamp: event.timestamp } : {}),
+        ...(typeof event.runId === "string" ? { runId: event.runId } : {}),
+        ...(typeof event.sessionId === "string" ? { sessionId: event.sessionId } : {}),
+      };
+    });
+  }
+
   async compileDraft(input: {
     userId: string;
     projectId: string;

@@ -101,6 +101,12 @@ export function ExecutionCard({
             )}
           </details>
         )}
+        {entry.error && (
+          <details className="execution-run-error">
+            <summary>错误详情</summary>
+            <p>{entry.error}</p>
+          </details>
+        )}
       </div>
     );
   }
@@ -133,7 +139,10 @@ export function ExecutionCard({
       data-tool-status={step.status}
       data-tool-name={entry.name}
     >
-      <details className="execution-tool-details">
+      <details
+        className="execution-tool-details"
+        open={running || step.status === "failed" || step.status === "unknown"}
+      >
         <summary>
           {icon}
           <span className="execution-tool-label">{step.label}</span>

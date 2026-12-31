@@ -23,6 +23,7 @@ export class CloudDraftWorkspace implements Workspace {
   private readonly files = new Map<string, BlobRef>();
   private readonly receipts = new Map<string, ChangeReceipt>();
   private revision: string;
+  private revisionCounter = 0;
   private commitReceipt: DraftCommitReceipt | null = null;
 
   private constructor(
@@ -38,7 +39,9 @@ export class CloudDraftWorkspace implements Workspace {
       projectWriterEpoch: number;
     },
   ) {
-    this.revision = options.sourceRevision;
+    // Keep the model-facing revision short and easy to copy; the persisted
+    // source revision stays in options.sourceRevision for commit CAS.
+    this.revision = "rev-0";
   }
 
   static async open(options: {
@@ -82,8 +85,9 @@ export class CloudDraftWorkspace implements Workspace {
         throw new CloudDraftWorkspaceError("SOURCE_BLOB_MISSING", "A source Draft blob is missing");
       return { path: workspacePath(path), data: saved.bytes };
     }));
-    if (entries.length)
-      await options.sandbox.writeFiles(entries);
+    // Always call writeFiles, including for an empty manifest: it creates the sandbox workspace directory
+    // that later run_command calls rely on.
+    await options.sandbox.writeFiles(entries);
     return workspace;
   }
 
@@ -149,8 +153,16 @@ export class CloudDraftWorkspace implements Workspace {
         throw new CloudDraftWorkspaceError("OPERATION_ID_REUSED", "Workspace operation ID was reused");
       return { ...existing, duplicate: true };
     }
-    if (command.expectedRevision !== this.revision)
-      throw new CloudDraftWorkspaceError("REVISION_CONFLICT", "Workspace revision changed");
+    if (command.expectedRevision !== this.revision) {
+      return {
+        operationId: command.operationId,
+        revision: this.revision,
+        duplicate: false,
+        outcome: "failed",
+        written: [],
+        error: "Workspace revision changed",
+      };
+    }
 
     const operation = await this.options.store.beginWorkspaceOperation({
       userId: this.options.userId,
@@ -224,12 +236,11 @@ export class CloudDraftWorkspace implements Workspace {
     changes: readonly WorkspaceOperationChange[],
     duplicate: boolean,
   ): void {
-    const previousRevision = this.revision;
     for (const change of changes) {
       if (change.blob) this.files.set(change.path, change.blob);
       else this.files.delete(change.path);
     }
-    const revision = hash(JSON.stringify({ parent: previousRevision, operationId, fingerprint }));
+    const revision = `rev-${++this.revisionCounter}`;
     this.revision = revision;
     this.receipts.set(operationId, {
       operationId,

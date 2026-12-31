@@ -27,6 +27,7 @@ export type ExecutionEntry =
       runId: string;
       status: string;
       reason: string;
+      error?: string;
       durationMs?: number;
       model?: string;
       usage?: {

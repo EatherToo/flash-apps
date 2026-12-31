@@ -24,6 +24,8 @@ import type { LocalBlobStore } from "./local-blob-store";
 import type { RunSandbox, SandboxOperation } from "./opensandbox-runner";
 import type { OpenSandboxRunner } from "./opensandbox-runner";
 import type { CloudSubmission, ProjectWriterLease } from "./types";
+import { cloudAgentSystemPrompt } from "./cloud-system-prompt";
+import { compactSessionJournal } from "./cloud-session-journal";
 import type { ProductStoreSqlite } from "./product-store-sqlite";
 
 const MAX_JOURNAL_EVENT_BYTES = 1024 * 1024;
@@ -267,6 +269,30 @@ export class CloudAgentRuntime {
     });
   }
 
+  async reconcileRun(input: {
+    userId: string;
+    runId: string;
+    action: "discard" | "mark_failed";
+  }): Promise<import("./types").CloudRun> {
+    this.assertOpen();
+    const run = await this.options.store.getOwnedRun(input.userId, input.runId);
+    if (!run) throw new CloudAgentRuntimeError("RUN_NOT_FOUND", "Run does not exist");
+    if (run.state === "needs_recovery") {
+      const unresolved = run.result?.unresolvedInvocations ?? [];
+      if (unresolved.length > 0) {
+        let session = this.sessions.get(run.sessionId);
+        if (!session) {
+          const modelId = await this.options.store.getOwnedSessionModel(input.userId, run.sessionId)
+            ?? this.options.catalog.defaultModelId;
+          session = await this.openSdkSession(run.sessionId, modelId);
+        }
+        for (const invocationId of unresolved)
+          await session.reconcile(invocationId, "failed", "用户确认该调用结果未知，不重放未知副作用。");
+      }
+    }
+    return this.options.store.reconcileOwnedRun(input);
+  }
+
   cancel(runId: string): void {
     this.assertOpen();
     const execution = this.activeRuns.get(runId);
@@ -306,6 +332,48 @@ export class CloudAgentRuntime {
     if (!execution)
       throw new CloudAgentRuntimeError("RUN_NOT_ACTIVE", "Run observations are no longer available");
     return execution.observations.read(afterCursor);
+  }
+
+  async sessionMessages(input: {
+    userId: string;
+    projectId: string;
+    sessionId: string;
+  }): Promise<import("./types").CloudSessionMessage[]> {
+    this.assertOpen();
+    const owned = await this.options.store.getOwnedSession(input);
+    if (!owned)
+      throw new CloudAgentRuntimeError("SESSION_NOT_FOUND", "Agent Session does not exist");
+    const events = await this.journal.read(input.sessionId);
+    const messages: import("./types").CloudSessionMessage[] = [];
+    for (const event of events) {
+      if (event.type !== "message.committed") continue;
+      const payload: unknown = event.payload;
+      const message = payload && typeof payload === "object"
+        ? (payload as { message?: unknown }).message
+        : undefined;
+      if (!message || typeof message !== "object") continue;
+      const candidate = message as { id?: unknown; role?: unknown; content?: unknown };
+      if (candidate.role !== "user" && candidate.role !== "assistant") continue;
+      if (candidate.content === undefined) continue;
+      messages.push({
+        ...(typeof candidate.id === "string" ? { id: candidate.id } : {}),
+        role: candidate.role,
+        content: candidate.content as import("./types").CloudSessionMessage["content"],
+      });
+    }
+    return messages;
+  }
+
+  async sessionJournal(input: {
+    userId: string;
+    projectId: string;
+    sessionId: string;
+  }): Promise<import("./types").CloudSessionJournalEvent[]> {
+    this.assertOpen();
+    const owned = await this.options.store.getOwnedSession(input);
+    if (!owned)
+      throw new CloudAgentRuntimeError("SESSION_NOT_FOUND", "Agent Session does not exist");
+    return compactSessionJournal(await this.journal.read(input.sessionId));
   }
 
   async close(): Promise<void> {
@@ -390,10 +458,16 @@ export class CloudAgentRuntime {
       model: this.options.catalog.adapterFor(modelId),
       modelId: model.modelId,
       journal: this.journal,
+      systemPrompt: cloudAgentSystemPrompt,
       limits: {
+        ...this.options.limits,
+        maxRunDurationMs: this.options.limits?.maxRunDurationMs ?? 600_000,
+        modelRequestTimeoutMs: this.options.limits?.modelRequestTimeoutMs ?? 300_000,
         maxModelCalls: this.options.catalog.maxSteps,
+        maxTotalAttempts: Math.max(24, this.options.catalog.maxSteps * 3),
         maxTotalTokens: this.options.catalog.maxTotalTokens,
         maxCostUsd: this.options.catalog.maxCostUsd,
+        maxOutputTokens: this.options.limits?.maxOutputTokens ?? this.options.catalog.maxOutputTokens,
       },
       estimateCost: (usage) => {
         if (usage.inputTokens === undefined || usage.outputTokens === undefined)
@@ -739,7 +813,8 @@ function leaseFor(submission: CloudSubmission): ProjectWriterLease {
   };
 }
 
-function runStateFor(result: RunResult): "budget_exceeded" | "cancelled" | "failed" | "settled" {
+function runStateFor(result: RunResult): "budget_exceeded" | "cancelled" | "failed" | "settled" | "needs_recovery" {
+  if (result.reason === "recovery_required") return "needs_recovery";
   if (["budget_limit", "budget_unverifiable", "step_limit", "attempt_limit"].includes(result.reason))
     return "budget_exceeded";
   if (result.status === "cancelled") return "cancelled";

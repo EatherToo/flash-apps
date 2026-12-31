@@ -100,6 +100,16 @@ describe("bounded artifact compilation", () => {
     expect(result.artifact.html).not.toContain("<link");
     expect(result.report.passed).toBe(true);
   });
+  it("bundles native ESM modules that use top-level await", async () => {
+    const result = await compileArtifact(
+      await source({
+        "main.js":
+          "const value = await Promise.resolve('top-level-await');document.querySelector('#app').textContent=value;",
+      }),
+      esbuild as unknown as Compiler,
+    );
+    expect(result.artifact.javascript).toContain("top-level-await");
+  });
   it.each([
     { "main.js": "import 'https://evil.test/module.js'" },
     { "main.js": "import 'fs'" },

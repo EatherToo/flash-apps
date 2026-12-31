@@ -10,6 +10,7 @@ const DatabaseSync: typeof import("node:sqlite").DatabaseSync =
 
 export const cloudDataDirectory = resolve(import.meta.dirname, "../../../..", ".cloud-data-test");
 export const verificationOutbox = join(cloudDataDirectory, "verification-outbox.log");
+export const passwordResetOutbox = join(cloudDataDirectory, "password-reset-outbox.log");
 
 export async function signUpAndVerify(page: Page, email: string, password: string): Promise<void> {
   const previousLines = (await readFile(verificationOutbox, "utf8").catch(() => ""))

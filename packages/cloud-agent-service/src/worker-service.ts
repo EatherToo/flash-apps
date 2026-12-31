@@ -258,7 +258,9 @@ export class CloudWorkerService {
       }
 
       if (request.method === "run.reconcile") {
-        const run = await this.store.reconcileOwnedRun(request.payload);
+        const run = this.runtime
+          ? await this.runtime.reconcileRun(request.payload)
+          : await this.store.reconcileOwnedRun(request.payload);
         return success(request, { run });
       }
 
@@ -368,6 +370,40 @@ export class CloudWorkerService {
             request.payload.userId,
             request.payload.projectId,
           ),
+        });
+      }
+
+      if (request.method === "session.messages") {
+        await this.authorization.requireProjectAccess({
+          userId: request.payload.userId,
+          projectId: request.payload.projectId,
+          permission: "read",
+        });
+        if (!this.runtime)
+          throw new CloudAgentRuntimeError("MODEL_UNAVAILABLE", "Cloud Agent runtime is not configured");
+        return success(request, {
+          messages: await this.runtime.sessionMessages({
+            userId: request.payload.userId,
+            projectId: request.payload.projectId,
+            sessionId: request.payload.sessionId,
+          }),
+        });
+      }
+
+      if (request.method === "session.journal") {
+        await this.authorization.requireProjectAccess({
+          userId: request.payload.userId,
+          projectId: request.payload.projectId,
+          permission: "read",
+        });
+        if (!this.runtime)
+          throw new CloudAgentRuntimeError("MODEL_UNAVAILABLE", "Cloud Agent runtime is not configured");
+        return success(request, {
+          events: await this.runtime.sessionJournal({
+            userId: request.payload.userId,
+            projectId: request.payload.projectId,
+            sessionId: request.payload.sessionId,
+          }),
         });
       }
 

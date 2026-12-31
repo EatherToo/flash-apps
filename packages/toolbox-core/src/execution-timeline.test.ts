@@ -177,6 +177,29 @@ it("interleaves user, public reasoning, tool execution and assistant text in jou
   });
   expect(JSON.stringify(timeline)).not.toContain("SECRET_OPAQUE");
 });
+it("surfaces a model error on the run result for diagnosis", () => {
+  const timeline = projectExecutionTimeline(
+    events([
+      { type: "run.started", runId: "run", payload: {} },
+      {
+        type: "run.settled",
+        runId: "run",
+        payload: {
+          result: {
+            status: "failed",
+            reason: "model_error",
+            error: "Model API HTTP 429",
+          },
+        },
+      },
+    ]),
+  );
+  expect(timeline.find(entry => entry.kind === "run")).toMatchObject({
+    status: "failed",
+    reason: "model_error",
+    error: "Model API HTTP 429",
+  });
+});
 it("preserves visible summaries and tool failures even after compaction and never invents hidden reasoning", () => {
   const history = events([
     {

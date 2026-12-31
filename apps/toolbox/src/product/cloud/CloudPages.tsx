@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { Plus, Search, LogOut, RefreshCw, Rocket, RotateCcw } from "lucide-react";
+import { ArrowUpRight, Plus, Search, Sparkles, Trash2, X, PanelLeftOpen, RefreshCw, Rocket, RotateCcw } from "lucide-react";
+import { Group, Panel, Separator, usePanelRef } from "react-resizable-panels";
 import { cloudApi, CloudApiError } from "../infrastructure/cloud-api";
 import type {
   CloudProject,
@@ -13,50 +14,142 @@ import { useCloudSession } from "./CloudSessionContext";
 import { CloudChat } from "./CloudChat";
 import { CloudRunView } from "./CloudRunView";
 import { CloudAppFrame } from "./CloudAppFrame";
+import { loadEditorLayout, saveEditorLayout } from "../infrastructure/preferences";
 
 export function CloudLibraryPage() {
   const { projects, loading, error, refresh, setProjects } = useCloudProjects();
-  const { user, signOut } = useCloudSession();
   const [query, setQuery] = useState("");
-  const [busy, setBusy] = useState(false);
-  const visible = projects.filter(project => !project.deletedAt && project.name.toLowerCase().includes(query.toLowerCase()));
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const allProjects = projects.filter(project => !project.deletedAt);
+  const visible = allProjects.filter(project =>
+    project.name.toLowerCase().includes(query.trim().toLowerCase())
+  );
+  const publishedCount = allProjects.filter(project => project.currentReleaseId).length;
+  const draftCount = allProjects.length - publishedCount;
   return (
-    <main className="wall-page">
-      <div className="page-heading">
-        <div><h1>我的应用</h1><p>{visible.length} 个应用 · 保存在云端</p></div>
-        <div className="library-heading-actions">
-          <label className="search-field"><Search size={17} /><input aria-label="搜索应用" placeholder="搜索应用" value={query} onChange={e => setQuery(e.target.value)} /></label>
-          <button type="button" className="button secondary" onClick={() => void signOut()}><LogOut size={15} />退出登录</button>
+    <main className="cloud-library">
+      <header className="cloud-library-header">
+        <div className="cloud-library-intro">
+          <span className="cloud-library-eyebrow">个人空间</span>
+          <h1>我的应用</h1>
+          <p className="cloud-library-summary">
+            {allProjects.length === 0
+              ? "从一个想法开始，生成属于你的应用。"
+              : `${allProjects.length} 个应用 · ${publishedCount} 个已发布 · ${draftCount} 个草稿`}
+          </p>
         </div>
-      </div>
+        <div className="cloud-library-toolbar">
+          <label className="cloud-library-search">
+            <Search size={16} aria-hidden="true" />
+            <input
+              aria-label="搜索应用"
+              placeholder="搜索应用"
+              value={query}
+              onChange={event => setQuery(event.target.value)}
+            />
+            {query ? (
+              <button type="button" aria-label="清除搜索" onClick={() => setQuery("")}>
+                <X size={14} aria-hidden="true" />
+              </button>
+            ) : null}
+          </label>
+          <Link className="button primary cloud-library-create" to="/new">
+            <Plus size={16} aria-hidden="true" />
+            新建应用
+          </Link>
+        </div>
+      </header>
       {error && <p role="alert" className="inline-error">{error}</p>}
-      {loading ? <p className="empty-state" role="status">正在读取云端应用…</p> : null}
-      <div className="app-wall">
-        {visible.map(project => (
-          <article className="product-card" key={project.id}>
-            <Link className="app-card" to={project.currentReleaseId ? `/apps/${project.id}` : `/projects/${project.id}/edit`}>
-              <span className="tool-glyph"><GridIcon /></span>
-              <div className="card-info"><h2>{project.name}</h2><p>{project.description}</p></div>
-              <div className="card-meta"><span>{project.currentReleaseId ? "已发布" : "草稿"}</span></div>
-            </Link>
-            <button type="button" className="button secondary small" disabled={busy} onClick={async () => {
-              setBusy(true);
-              try {
-                await cloudApi.updateProject(project.id, { deleted: true });
-                setProjects(current => current.filter(item => item.id !== project.id));
-              } catch { void refresh(); }
-              finally { setBusy(false); }
-            }}>删除</button>
-          </article>
-        ))}
-      </div>
-      <p className="create-composer-note">已登录：{user?.email}</p>
+      {loading ? (
+        <p className="cloud-library-loading" role="status">正在读取云端应用…</p>
+      ) : null}
+      {!loading && allProjects.length === 0 ? (
+        <section className="cloud-library-empty">
+          <span className="cloud-library-empty-icon" aria-hidden="true">
+            <Sparkles size={24} />
+          </span>
+          <h2>还没有应用</h2>
+          <p>说说你想解决的问题，Flash 会把它变成一个可以直接使用的应用。</p>
+          <Link className="button primary cloud-library-create" to="/new">
+            <Plus size={16} aria-hidden="true" />
+            新建应用
+          </Link>
+        </section>
+      ) : null}
+      {!loading && allProjects.length > 0 && visible.length === 0 ? (
+        <section className="cloud-library-no-results">
+          <h2>没有找到匹配的应用</h2>
+          <p>换个关键词试试，或者清空搜索查看全部应用。</p>
+          <button type="button" className="button secondary" onClick={() => setQuery("")}>清除搜索</button>
+        </section>
+      ) : null}
+      {!loading && visible.length > 0 ? (
+        <div className="cloud-app-grid">
+          {visible.map((project, index) => (
+            <article className="cloud-app-card" data-tone={index % 4} key={project.id}>
+              <Link
+                className="cloud-app-card-link"
+                to={project.currentReleaseId ? `/apps/${project.id}` : `/projects/${project.id}/edit`}
+                title={`打开 ${project.name}`}
+              >
+                <div className="cloud-app-top">
+                  <span className="cloud-app-tile" aria-hidden="true">{projectGlyph(project.name)}</span>
+                  <span className={`cloud-app-status ${project.currentReleaseId ? "is-published" : "is-draft"}`}>
+                    <span className="cloud-app-status-dot" aria-hidden="true" />
+                    {project.currentReleaseId ? "已发布" : "草稿"}
+                  </span>
+                </div>
+                <div className="cloud-app-body">
+                  <h2>{project.name}</h2>
+                  <p>{project.description || (project.currentReleaseId ? "点击打开已发布版本。" : "点击继续编辑草稿。")}</p>
+                </div>
+                <span className="cloud-app-open" aria-hidden="true">
+                  <ArrowUpRight size={15} />
+                </span>
+              </Link>
+              <footer className="cloud-app-card-footer">
+                <time dateTime={new Date(project.updatedAt).toISOString()}>
+                  更新于 {formatProjectTime(project.updatedAt)}
+                </time>
+                <button
+                  type="button"
+                  className="cloud-app-remove"
+                  aria-label={`删除 ${project.name}`}
+                  title="删除应用"
+                  disabled={deletingId === project.id}
+                  onClick={async () => {
+                    setDeletingId(project.id);
+                    try {
+                      await cloudApi.updateProject(project.id, { deleted: true });
+                      setProjects(current => current.filter(item => item.id !== project.id));
+                    } catch { void refresh(); }
+                    finally { setDeletingId(null); }
+                  }}
+                >
+                  <Trash2 size={13} aria-hidden="true" />
+                  删除
+                </button>
+              </footer>
+            </article>
+          ))}
+        </div>
+      ) : null}
     </main>
   );
 }
 
-function GridIcon() {
-  return <Plus size={20} />;
+function projectGlyph(name: string): string {
+  const trimmed = name.replace(/^(?:请)?(?:帮我)?(?:做一个|创建|制作|生成一个?)\s*/, "").trim();
+  return Array.from(trimmed)[0]?.toUpperCase() ?? "应";
+}
+
+function formatProjectTime(value: number): string {
+  const elapsed = Math.max(0, Date.now() - value);
+  if (elapsed < 60_000) return "刚刚";
+  if (elapsed < 3_600_000) return `${Math.max(1, Math.floor(elapsed / 60_000))} 分钟前`;
+  if (elapsed < 86_400_000) return `${Math.floor(elapsed / 3_600_000)} 小时前`;
+  if (elapsed < 86_400_000 * 7) return `${Math.floor(elapsed / 86_400_000)} 天前`;
+  return new Intl.DateTimeFormat("zh-CN", { month: "numeric", day: "numeric" }).format(value);
 }
 
 export function CloudCreatePage() {
@@ -80,12 +173,13 @@ export function CloudCreatePage() {
           try {
             const project = await cloudApi.createProject(text.trim().slice(0, 60) || "新应用");
             const session = await cloudApi.createSession(project.id);
-            await cloudApi.submitRun(project.id, session.sessionId, {
+            const run = await cloudApi.submitRun(project.id, session.sessionId, {
               clientRequestId: crypto.randomUUID(),
               text,
               modelId: selectedModel.id,
               ...(attachments.length ? { images: attachments } : {}),
             });
+            saveActiveRun(project.id, run.runId);
             navigate(`/projects/${project.id}/edit`);
           } catch (caught) {
             setError(caught instanceof CloudApiError ? caught.code : "无法创建云端应用");
@@ -184,6 +278,9 @@ export function CloudEditorPage({ projectId }: { projectId: string }) {
   const [restoringId, setRestoringId] = useState<string | null>(null);
   const [releases, setReleases] = useState<CloudReleaseSummary[]>([]);
   const [notice, setNotice] = useState("");
+  const [savedLayout] = useState(loadEditorLayout);
+  const [chatCollapsed, setChatCollapsed] = useState(false);
+  const chatPanel = usePanelRef();
   const { selectedModel } = useCloudSession();
 
   const loadPreview = useCallback(async () => {
@@ -203,7 +300,9 @@ export function CloudEditorPage({ projectId }: { projectId: string }) {
       setProject(draft.project);
     } catch (caught) {
       setPreview(null);
-      setPreviewError(caught instanceof CloudApiError ? caught.message : "无法编译当前草稿");
+      setPreviewError(caught instanceof CloudApiError && caught.code === "VALIDATION_REQUIRED"
+        ? "草稿中还没有可预览的文件。"
+        : caught instanceof CloudApiError ? caught.message : "无法编译当前草稿");
     } finally {
       setCompiling(false);
     }
@@ -443,78 +542,125 @@ export function CloudEditorPage({ projectId }: { projectId: string }) {
       </header>
       {error && <p role="alert" className="inline-error">{error}</p>}
       {notice && <p role="status" className="inline-notice">{notice}</p>}
-      <div className="cloud-editor-body">
-        <section className="application-preview cloud-preview" aria-label="应用预览">
-          <div className="preview-header">
-            <span>当前草稿预览</span>
-            <button
-              type="button"
-              className="button secondary small"
-              disabled={compiling || running}
-              onClick={() => void loadPreview()}
-            >
-              <RefreshCw size={14} />
-              {compiling ? "编译中…" : "刷新预览"}
-            </button>
-          </div>
-          <div className="preview-content">
-            {previewError ? (
-              <p role="alert" className="inline-error">{previewError}</p>
-            ) : preview ? (
-              <CloudAppFrame
-                projectId={projectId}
-                artifact={preview.artifact}
-                files={preview.files}
-                scope="preview"
-                generation={preview.generation}
-                title={`${project?.name ?? "应用"} 草稿预览`}
-              />
-            ) : (
-              <p className="empty-state" role="status">正在编译草稿…</p>
-            )}
-          </div>
-          {releases.length > 0 ? (
-            <div className="cloud-release-history" aria-label="发布历史">
-              <h2>发布历史</h2>
-              <ul>
-                {releases.map(release => (
-                  <li key={release.id}>
-                    <div>
-                      <Link to={`/apps/${projectId}/releases/${release.id}`}>
-                        版本 {release.number}
-                      </Link>
-                      {release.summary ? <span>{release.summary}</span> : null}
-                      {release.id === project?.currentReleaseId ? <small>当前发布</small> : null}
-                    </div>
-                    <button
-                      type="button"
-                      className="button secondary small"
-                      disabled={restoringId !== null || running || compiling}
-                      onClick={() => void restoreRelease(release)}
-                    >
-                      <RotateCcw size={13} />
-                      {restoringId === release.id ? "恢复中…" : "恢复为草稿"}
-                    </button>
-                  </li>
-                ))}
-              </ul>
+      <div className={`cloud-editor-body${chatCollapsed ? " cloud-chat-collapsed" : ""}`}>
+        <Group
+          orientation="horizontal"
+          id="editor-layout"
+          defaultLayout={savedLayout}
+          onLayoutChanged={(layout) => saveEditorLayout(layout)}
+        >
+          <Panel
+            id="chat"
+            panelRef={chatPanel}
+            defaultSize={420}
+            minSize={280}
+            maxSize={720}
+            collapsible
+            collapsedSize={0}
+            onResize={(size) => setChatCollapsed(size.inPixels === 0)}
+          >
+          <section className="cloud-editor-chat" aria-label="对话与执行">
+            <div className="cloud-chat-header">
+              <div className="cloud-panel-title">
+                <span className="cloud-panel-kicker">Agent</span>
+                <h2>对话与执行</h2>
+              </div>
             </div>
-          ) : null}
-        </section>
-        <section className="cloud-editor-chat" aria-label="对话与执行">
-          <CloudRunView
-            projectId={projectId}
-            runId={runId}
-            running={running}
-            onReconciled={() => { clearActiveRun(projectId); }}
-          />
-          <CloudChat
-            running={running}
-            onCancel={async () => { if (runId) await cloudApi.cancelRun(runId); }}
-            onSubmit={async ({ text, attachments }) => { await submitRun(text, attachments); }}
-            onError={setError}
-          />
-        </section>
+            <div className="cloud-chat-scroll">
+              <CloudRunView
+                projectId={projectId}
+                sessionId={sessionId}
+                runId={runId}
+                running={running}
+                onReconciled={() => { clearActiveRun(projectId); }}
+              />
+            </div>
+            <CloudChat
+              running={running}
+              onCancel={async () => { if (runId) await cloudApi.cancelRun(runId); }}
+              onSubmit={async ({ text, attachments }) => { await submitRun(text, attachments); }}
+              onError={setError}
+            />
+          </section>
+          </Panel>
+          <Separator className="cloud-chat-separator" aria-label="调整聊天面板宽度" />
+          <Panel id="preview" minSize={320}>
+          <section className="application-preview cloud-preview" aria-label="应用预览">
+            <div className="preview-header">
+              <div className="cloud-panel-title">
+                <span className="cloud-panel-kicker">实时预览</span>
+                <span>当前草稿预览</span>
+              </div>
+              <button
+                type="button"
+                className="button secondary small"
+                disabled={compiling || running}
+                onClick={() => void loadPreview()}
+              >
+                <RefreshCw size={14} />
+                {compiling ? "编译中…" : "刷新预览"}
+              </button>
+            </div>
+            <div className="preview-content">
+              {previewError ? (
+                <div className="preview-empty">
+                  <span className="preview-empty-icon" aria-hidden="true">✦</span>
+                  <p role="alert">{previewError}</p>
+                  <span>把你的想法告诉左侧的 Flash，生成结果会出现在这里。</span>
+                </div>
+              ) : preview ? (
+                <CloudAppFrame
+                  projectId={projectId}
+                  artifact={preview.artifact}
+                  files={preview.files}
+                  scope="preview"
+                  generation={preview.generation}
+                  title={`${project?.name ?? "应用"} 草稿预览`}
+                />
+              ) : (
+                <p className="empty-state" role="status">正在编译草稿…</p>
+              )}
+            </div>
+            {releases.length > 0 ? (
+              <div className="cloud-release-history" aria-label="发布历史">
+                <h2>发布历史</h2>
+                <ul>
+                  {releases.map(release => (
+                    <li key={release.id}>
+                      <div>
+                        <Link to={`/apps/${projectId}/releases/${release.id}`}>
+                          版本 {release.number}
+                        </Link>
+                        {release.summary ? <span>{release.summary}</span> : null}
+                        {release.id === project?.currentReleaseId ? <small>当前发布</small> : null}
+                      </div>
+                      <button
+                        type="button"
+                        className="button secondary small"
+                        disabled={restoringId !== null || running || compiling}
+                        onClick={() => void restoreRelease(release)}
+                      >
+                        <RotateCcw size={13} />
+                        {restoringId === release.id ? "恢复中…" : "恢复为草稿"}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </section>
+          </Panel>
+        </Group>
+        {chatCollapsed && (
+          <button
+            type="button"
+            className="icon-button cloud-chat-expand-button"
+            aria-label="展开聊天面板"
+            onClick={() => chatPanel.current?.expand()}
+          >
+            <PanelLeftOpen size={17} />
+          </button>
+        )}
       </div>
     </main>
   );

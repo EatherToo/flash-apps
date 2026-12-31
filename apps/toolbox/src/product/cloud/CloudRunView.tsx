@@ -1,25 +1,55 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ThreadMessageLike } from "@assistant-ui/react";
 import { AssistantRuntimeProvider, ThreadPrimitive, useExternalStoreRuntime } from "@assistant-ui/react";
 import { cloudApi, CloudApiError } from "../infrastructure/cloud-api";
 import { messagesForUI } from "../chat/message-adapter";
-import type { Message } from "@flash/agent-loop";
+import type { JournalEvent, Message } from "@flash/agent-loop";
+import { projectExecutionTimeline } from "@flash/toolbox-core";
+import type { ExecutionEntry, StreamingTool } from "@flash/toolbox-core";
 import { UserMessage, AssistantMessage } from "../chat/MessageComponents";
-import { ExecutionProjectContext } from "../chat/contexts";
 
 interface ObservationFrame {
   cursor: number;
   event: Record<string, unknown>;
 }
 
-function assistantText(frames: readonly ObservationFrame[]): string {
-  let text = "";
-  for (const frame of frames) {
-    if (frame.event.type !== "model.delta") continue;
-    const delta = frame.event.event as { type?: string; delta?: unknown } | undefined;
-    if (delta?.type === "text" && typeof delta.delta === "string") text += delta.delta;
+interface LiveStreamState {
+  text: string;
+  reasoning: string;
+  tools: StreamingTool[];
+}
+
+/** The current, still-uncommitted model stream: deltas after the last committed event. */
+function liveStreamState(frames: readonly ObservationFrame[]): LiveStreamState {
+  let start = 0;
+  for (let index = frames.length - 1; index >= 0; index -= 1) {
+    if (frames[index]!.event.type === "committed") {
+      start = index + 1;
+      break;
+    }
   }
-  return text;
+  let text = "";
+  const reasoning = new Map<string, string>();
+  const tools = new Map<string, { id: string; name: string; argumentsText: string }>();
+  for (let index = start; index < frames.length; index += 1) {
+    const frame = frames[index]!;
+    if (frame.event.type !== "model.delta") continue;
+    const inner = frame.event.event as
+      | { type?: unknown; id?: unknown; name?: unknown; delta?: unknown }
+      | undefined;
+    if (!inner) continue;
+    if (inner.type === "text" && typeof inner.delta === "string") text += inner.delta;
+    else if (inner.type === "reasoning.summary" && typeof inner.id === "string" && typeof inner.delta === "string")
+      reasoning.set(inner.id, (reasoning.get(inner.id) ?? "") + inner.delta);
+    else if (inner.type === "tool.start" && typeof inner.id === "string" && typeof inner.name === "string")
+      tools.set(inner.id, { id: inner.id, name: inner.name, argumentsText: "" });
+    else if (inner.type === "tool.delta" && typeof inner.id === "string" && typeof inner.delta === "string") {
+      const tool = tools.get(inner.id) ?? { id: inner.id, name: "tool", argumentsText: "" };
+      tool.argumentsText += inner.delta;
+      tools.set(inner.id, tool);
+    }
+  }
+  return { text, reasoning: [...reasoning.values()].join("\n"), tools: [...tools.values()] };
 }
 
 function commandOutput(frames: readonly ObservationFrame[]): string {
@@ -29,14 +59,6 @@ function commandOutput(frames: readonly ObservationFrame[]): string {
     if (typeof frame.event.text === "string") output += frame.event.text;
   }
   return output;
-}
-
-function observationMessages(frames: readonly ObservationFrame[], runId: string, running: boolean): ThreadMessageLike[] {
-  const text = assistantText(frames);
-  const messages: Message[] = text.trim()
-    ? [{ id: `${runId}:assistant`, role: "assistant", content: [{ type: "text", text }] }]
-    : [];
-  return messagesForUI(messages, "", running);
 }
 
 /** Splits an SSE body into frames, keeping the last complete frame in the returned buffer. */
@@ -95,19 +117,53 @@ function persistObservation(runId: string, frames: readonly ObservationFrame[], 
 
 export function CloudRunView({
   projectId,
+  sessionId,
   runId,
   running,
   onReconciled,
 }: {
   projectId?: string;
+  sessionId?: string | null;
   runId: string | null;
   running: boolean;
   onReconciled?: () => void;
 }) {
   const [frames, setFrames] = useState<ObservationFrame[]>([]);
+  const [historyMessages, setHistoryMessages] = useState<Message[]>([]);
+  const [journalEvents, setJournalEvents] = useState<JournalEvent[]>([]);
+  const [historyTick, setHistoryTick] = useState(0);
   const [notice, setNotice] = useState("");
   const [runState, setRunState] = useState<string | null>(null);
   const [reconciling, setReconciling] = useState(false);
+
+  useEffect(() => {
+    if (!projectId || !sessionId) {
+      setHistoryMessages([]);
+      setJournalEvents([]);
+      return;
+    }
+    let active = true;
+    void (async () => {
+      const [messageResult, journalResult] = await Promise.allSettled([
+        cloudApi.sessionMessages(projectId, sessionId),
+        cloudApi.sessionJournal(projectId, sessionId),
+      ]);
+      if (!active) return;
+      if (messageResult.status === "fulfilled") setHistoryMessages(messageResult.value.messages as Message[]);
+      if (journalResult.status === "fulfilled")
+        setJournalEvents(journalResult.value.events as unknown as JournalEvent[]);
+    })();
+    return () => { active = false; };
+  }, [projectId, sessionId, running, historyTick]);
+
+  const timeline = useMemo((): ExecutionEntry[] => {
+    try {
+      return projectExecutionTimeline(journalEvents, running && runId ? { activeRunId: runId } : {});
+    } catch {
+      return [];
+    }
+  }, [journalEvents, running, runId]);
+  const live = useMemo(() => liveStreamState(frames), [frames]);
 
   useEffect(() => {
     const restored = runId ? restoreObservation(runId) : { frames: [], cursor: 0 };
@@ -159,6 +215,7 @@ export function CloudRunView({
               latestFrames = merged;
               setFrames(merged);
               persistObservation(runId, latestFrames, cursor);
+              if (received.some(frame => frame.event.type === "committed")) setHistoryTick(value => value + 1);
             }
           }
         } finally {
@@ -202,7 +259,9 @@ export function CloudRunView({
     }
   }
 
-  const messages = runId ? observationMessages(frames, runId, running) : [];
+  const messages = timeline.length > 0
+    ? messagesForUI(timeline.length ? [] : historyMessages, live.text, running, timeline, live.reasoning, live.tools)
+    : messagesForUI(historyMessages, live.text, running);
   const sandboxOutput = commandOutput(frames);
   const runtime = useExternalStoreRuntime<ThreadMessageLike>({
     messages,
@@ -211,29 +270,27 @@ export function CloudRunView({
     onNew: async () => {},
   });
   return (
-    <ExecutionProjectContext.Provider value={projectId}>
-      <AssistantRuntimeProvider runtime={runtime}>
-        <ThreadPrimitive.Root className="conversation-thread">
-          <ThreadPrimitive.Viewport className="conversation-log">
-            <ThreadPrimitive.Messages components={{ UserMessage, AssistantMessage }} />
-            {sandboxOutput && (
-              <pre className="run-command-output" data-testid="run-command-output">{sandboxOutput}</pre>
-            )}
-            {running && <p className="empty-state" role="status">云端 Agent 正在运行…</p>}
-            {notice && <p className="inline-error" role="status">{notice}</p>}
-            {runState === "needs_recovery" && (
-              <div className="run-reconcile-actions" role="group" aria-label="中断运行处理">
-                <button type="button" className="button secondary small" disabled={reconciling} onClick={() => void reconcile("mark_failed")}>
-                  标记为失败
-                </button>
-                <button type="button" className="button secondary small" disabled={reconciling} onClick={() => void reconcile("discard")}>
-                  丢弃本次运行
-                </button>
-              </div>
-            )}
-          </ThreadPrimitive.Viewport>
-        </ThreadPrimitive.Root>
-      </AssistantRuntimeProvider>
-    </ExecutionProjectContext.Provider>
+    <AssistantRuntimeProvider runtime={runtime}>
+      <ThreadPrimitive.Root className="conversation-thread">
+        <ThreadPrimitive.Viewport className="conversation-log">
+          <ThreadPrimitive.Messages components={{ UserMessage, AssistantMessage }} />
+          {sandboxOutput && (
+            <pre className="run-command-output" data-testid="run-command-output">{sandboxOutput}</pre>
+          )}
+          {running && <p className="empty-state" role="status">云端 Agent 正在运行…</p>}
+          {notice && <p className="inline-error" role="status">{notice}</p>}
+          {runState === "needs_recovery" && (
+            <div className="run-reconcile-actions" role="group" aria-label="中断运行处理">
+              <button type="button" className="button secondary small" disabled={reconciling} onClick={() => void reconcile("mark_failed")}>
+                标记为失败
+              </button>
+              <button type="button" className="button secondary small" disabled={reconciling} onClick={() => void reconcile("discard")}>
+                丢弃本次运行
+              </button>
+            </div>
+          )}
+        </ThreadPrimitive.Viewport>
+      </ThreadPrimitive.Root>
+    </AssistantRuntimeProvider>
   );
 }

@@ -46,6 +46,20 @@ describe("worker IPC protocol", () => {
       method: "run.observe",
       payload: { userId: "user-a", runId: "run-a", afterCursor: 4 },
     })).toMatchObject({ method: "run.observe" });
+    expect(parseWorkerRequest({
+      version: 1,
+      type: "request",
+      id,
+      method: "session.messages",
+      payload: { userId: "user-a", projectId: "project-a", sessionId: "session-a" },
+    })).toMatchObject({ method: "session.messages" });
+    expect(parseWorkerRequest({
+      version: 1,
+      type: "request",
+      id,
+      method: "session.journal",
+      payload: { userId: "user-a", projectId: "project-a", sessionId: "session-a" },
+    })).toMatchObject({ method: "session.journal" });
     expect(() => parseWorkerRequest({
       version: 1,
       type: "request",

@@ -89,6 +89,7 @@ describe("CloudDraftWorkspace", () => {
     });
     const [before] = await workspace.readFiles(["index.html"]);
     expect(before?.content).toBe("<h1>Before</h1>");
+    expect((await workspace.listFiles()).revision).toBe("rev-0");
     expect(sandbox.writeFiles).toHaveBeenCalledWith([
       expect.objectContaining({ path: "/workspace/index.html" }),
     ]);
@@ -146,6 +147,34 @@ describe("CloudDraftWorkspace", () => {
     expect(new TextDecoder().decode(saved?.bytes)).toBe("<h1>After</h1>");
   });
 
+  it("returns a failed receipt for a stale expected revision without changing the revision", async () => {
+    const workspace = await CloudDraftWorkspace.open({
+      store,
+      blobs,
+      sandbox,
+      userId,
+      projectId,
+      sessionId,
+      submissionId,
+      sourceRevision,
+      projectWriterEpoch: writerEpoch,
+    });
+    const state = await workspace.listFiles();
+    const receipt = await workspace.applyChanges({
+      operationId: "stale-write",
+      expectedRevision: "stale-revision",
+      files: [{ path: "index.html", content: "<h1>Stale</h1>" }],
+    });
+    expect(receipt).toMatchObject({
+      operationId: "stale-write",
+      revision: state.revision,
+      outcome: "failed",
+      written: [],
+      error: "Workspace revision changed",
+    });
+    expect((await workspace.listFiles()).revision).toBe(state.revision);
+  });
+
   it("rejects workspace writes if recording the operation fails before touching the sandbox", async () => {
     const workspace = await CloudDraftWorkspace.open({
       store,
@@ -167,5 +196,38 @@ describe("CloudDraftWorkspace", () => {
       files: [{ path: "index.html", content: "<h1>Untracked</h1>" }],
     })).rejects.toThrow("ledger unavailable");
     expect(sandbox.writeFiles).not.toHaveBeenCalled();
+  });
+
+  it("prepares the sandbox workspace even when the source revision is empty", async () => {
+    const empty = await store.createProject({ ownerUserId: userId, name: "Empty" });
+    const emptySession = "session-empty";
+    await store.createSession({ userId, projectId: empty.id, sessionId: emptySession });
+    const submission = await store.createSubmission({
+      userId,
+      projectId: empty.id,
+      sessionId: emptySession,
+      ownerId: "cloud-agent-worker",
+      clientRequestId: "request-empty",
+      input: { text: "Start from nothing" },
+    });
+    const emptySandbox: RunSandbox = {
+      id: "sandbox-empty",
+      attachRun: async () => {},
+      runCommand: async () => ({ stdout: "", stderr: "", exitCode: 0, truncated: false }),
+      writeFiles: vi.fn(async () => {}),
+      destroy: async () => {},
+    };
+    await CloudDraftWorkspace.open({
+      store,
+      blobs,
+      sandbox: emptySandbox,
+      userId,
+      projectId: empty.id,
+      sessionId: emptySession,
+      submissionId: submission.id,
+      sourceRevision: empty.draftRevision,
+      projectWriterEpoch: submission.writerEpoch,
+    });
+    expect(emptySandbox.writeFiles).toHaveBeenCalledWith([]);
   });
 });

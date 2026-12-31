@@ -90,7 +90,7 @@ export async function compileArtifact(
     entryPoints: [manifest.script],
     bundle: true,
     write: false,
-    format: "iife",
+    format: "esm",
     platform: "browser",
     target: "es2022",
     metafile: true,
@@ -247,6 +247,7 @@ export async function compileArtifact(
       const built = await compiler.build({
         ...buildOptions,
         entryPoints: [entry],
+        format: "iife",
         globalName: "__flashCompute",
         outfile: "compute.js",
       });

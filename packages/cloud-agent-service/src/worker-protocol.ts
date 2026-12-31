@@ -159,6 +159,20 @@ export type WorkerRequest =
       version: 1;
       type: "request";
       id: string;
+      method: "session.messages";
+      payload: { userId: string; projectId: string; sessionId: string };
+    }
+  | {
+      version: 1;
+      type: "request";
+      id: string;
+      method: "session.journal";
+      payload: { userId: string; projectId: string; sessionId: string };
+    }
+  | {
+      version: 1;
+      type: "request";
+      id: string;
       method: "draft.compile";
       payload: { userId: string; projectId: string; revisionId?: string };
     }
@@ -671,6 +685,21 @@ export function parseWorkerRequest(value: unknown): WorkerRequest {
         ...(record.method === "draft.compile" && payload.revisionId !== undefined
           ? { revisionId: payload.revisionId }
           : {}),
+      },
+    };
+  }
+  if (record.method === "session.messages" || record.method === "session.journal") {
+    exactKeys(record, ["version", "type", "id", "method", "payload"]);
+    exactKeys(payload, ["userId", "projectId", "sessionId"]);
+    return {
+      version: 1,
+      type: "request",
+      id: record.id,
+      method: record.method,
+      payload: {
+        userId: boundedString(payload.userId, "userId", 200),
+        projectId: boundedString(payload.projectId, "projectId", 200),
+        sessionId: boundedString(payload.sessionId, "sessionId", 200),
       },
     };
   }

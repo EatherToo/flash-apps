@@ -1,3 +1,5 @@
+import type { Message } from "@flash/agent-loop";
+
 export interface CloudModel {
   id: string;
   displayName: string;
@@ -35,6 +37,21 @@ export interface CloudRun {
   createdAt: number;
   updatedAt: number;
   result: { status: string; reason: string; error?: string } | null;
+}
+
+export interface CloudSessionMessage {
+  id?: string;
+  role: "user" | "assistant";
+  content: Message["content"];
+}
+
+export interface CloudSessionJournalEvent {
+  sequence: number;
+  timestamp?: number;
+  sessionId?: string;
+  runId?: string;
+  type: string;
+  payload: unknown;
 }
 
 export interface CloudAttachment {
@@ -91,13 +108,6 @@ export interface CloudAppDataListItem extends CloudAppDataRecord {
   key: string;
 }
 
-export interface CloudAccountDeletion {
-  operationId: string;
-  status: string;
-  resources: Record<string, string>;
-  failure: { code: string; message: string } | null;
-}
-
 export class CloudApiError extends Error {
   constructor(readonly code: string, message: string, readonly status: number) {
     super(message);
@@ -148,6 +158,12 @@ export const cloudApi = {
   signIn(input: { email: string; password: string }): Promise<unknown> {
     return request("/api/auth/sign-in/email", { method: "POST", body: input });
   },
+  requestPasswordReset(input: { email: string; redirectTo: string }): Promise<unknown> {
+    return request("/api/auth/request-password-reset", { method: "POST", body: input });
+  },
+  resetPassword(input: { token: string; newPassword: string }): Promise<unknown> {
+    return request("/api/auth/reset-password", { method: "POST", body: input });
+  },
   signOut(): Promise<unknown> {
     return request("/api/auth/sign-out", { method: "POST", body: {} });
   },
@@ -184,6 +200,16 @@ export const cloudApi = {
   },
   currentSession(projectId: string): Promise<{ sessionId: string | null }> {
     return request(`/api/cloud/projects/${encodeURIComponent(projectId)}/sessions/current`);
+  },
+  sessionMessages(projectId: string, sessionId: string): Promise<{ messages: CloudSessionMessage[] }> {
+    return request(
+      `/api/cloud/projects/${encodeURIComponent(projectId)}/sessions/${encodeURIComponent(sessionId)}/messages`,
+    );
+  },
+  sessionJournal(projectId: string, sessionId: string): Promise<{ events: CloudSessionJournalEvent[] }> {
+    return request(
+      `/api/cloud/projects/${encodeURIComponent(projectId)}/sessions/${encodeURIComponent(sessionId)}/journal`,
+    );
   },
   compileDraft(projectId: string): Promise<{
     revisionId: string;
@@ -299,21 +325,6 @@ export const cloudApi = {
       method: "POST",
       body: { scope, generation, operation: "remove", ...input },
     });
-  },
-  deleteAccount(password?: string, operationId?: string): Promise<{
-    deleted: boolean;
-    deletion: CloudAccountDeletion;
-  }> {
-    return request("/api/cloud/account", {
-      method: "DELETE",
-      body: {
-        ...(password === undefined ? {} : { password }),
-        ...(operationId === undefined ? {} : { operationId }),
-      },
-    });
-  },
-  getAccountDeletion(operationId: string): Promise<{ deletion: CloudAccountDeletion }> {
-    return request(`/api/cloud/account/deletion/${encodeURIComponent(operationId)}`);
   },
   submitRun(projectId: string, sessionId: string, input: {
     clientRequestId: string;

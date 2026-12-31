@@ -51,7 +51,7 @@ export async function mountRuntime(
     }),
   );
   const frame = document.createElement("iframe");
-  frame.setAttribute("sandbox", "allow-scripts");
+  frame.setAttribute("sandbox", "allow-scripts allow-forms");
   frame.setAttribute("referrerpolicy", "no-referrer");
   frame.setAttribute("title", options.artifact.manifest.name);
   frame.style.cssText =

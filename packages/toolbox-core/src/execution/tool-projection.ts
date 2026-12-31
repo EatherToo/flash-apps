@@ -35,8 +35,20 @@ const labels: Record<string, string> = {
   read_preview_events: "查看预览结果",
   read_app_library: "查阅应用库",
 };
-const toolLabel = (name: string) =>
-  Object.hasOwn(labels, name) ? labels[name]! : "执行应用工具";
+const commandLabels: Record<string, string> = {
+  check: "运行项目检查",
+  build: "运行项目构建",
+  test: "运行项目测试",
+};
+const toolLabel = (name: string, input?: JsonValue) => {
+  if (name === "run_command") {
+    const operation = object(input).operation;
+    return typeof operation === "string" && Object.hasOwn(commandLabels, operation)
+      ? commandLabels[operation]!
+      : "运行项目命令";
+  }
+  return Object.hasOwn(labels, name) ? labels[name]! : "执行应用工具";
+};
 const outcomes = new Set([
   "succeeded",
   "failed",
@@ -98,7 +110,12 @@ export function projectToolRecords(
           step: {
             id: `${event.sessionId ?? "session"}:${event.sequence}:${index}`,
             runId,
-            label: toolLabel(call.name),
+            label: toolLabel(
+              call.name,
+              object(call.arguments).status === "valid"
+                ? object(call.arguments).value
+                : undefined,
+            ),
             status: "pending",
             cleanupIncomplete: false,
           },
@@ -124,7 +141,7 @@ export function projectToolRecords(
           runId,
           label:
             typeof payload.name === "string"
-              ? toolLabel(payload.name)
+              ? toolLabel(payload.name, payload.input)
               : "执行应用工具",
           status: "pending" as ToolActivityStatus,
           cleanupIncomplete: false,
